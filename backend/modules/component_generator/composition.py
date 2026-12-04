@@ -38,26 +38,57 @@ def requested_layout(prompt):
                 return layout
     return None
 
+# Home-screen copy per business: (hero eyebrow, hero title, featured label, bestseller rail title, statement).
+HOME_COPY = {
+    "food": ("FRESHLY MADE · ORDER TODAY", "Made fresh,\nmade for you.", "Today's favourite", "Bestsellers", "Baked and prepared fresh every day."),
+    "clothing": ("NEW SEASON", "Pieces you'll\nwear on repeat.", "Editor's pick", "Trending now", "Easy returns and exchanges."),
+    "electronics": ("LATEST TECH", "Upgrade your\neveryday setup.", "Featured deal", "Top sellers", "Genuine products with warranty."),
+    "furniture": ("FOR EVERY ROOM", "Make home feel\nlike you.", "Designer pick", "Popular pieces", "Delivered and assembled at home."),
+    "beauty": ("SELF-CARE ESSENTIALS", "Your routine,\nreimagined.", "Cult favourite", "Bestsellers", "Dermatologically tested formulas."),
+    "books": ("NEW & NOTABLE", "Find your next\ngreat read.", "Staff pick", "Bestsellers", "Carefully packed, delivered fast."),
+    "flowers": ("SAME-DAY DELIVERY", "Fresh flowers for\nevery moment.", "Florist's choice", "Most loved", "Hand-arranged on the day of delivery."),
+    "accessories": ("FINISHING TOUCHES", "Details that\nmake the look.", "Featured", "Bestsellers", "Quality you can feel."),
+    "jewellery": ("HANDCRAFTED", "Pieces to keep\nforever.", "Signature piece", "Most loved", "Gift boxed with every order."),
+    "repair": ("FAST, TRUSTED REPAIRS", "Back to working,\nfast.", "Most booked", "Popular services", "Genuine parts and a service warranty."),
+    "services": ("BOOK IN MINUTES", "Expert care,\nwhen it suits you.", "Most booked", "Popular services", "Experienced, friendly professionals."),
+}
+
+
 def default_composition(business, page, layout="grid", prompt=""):
     # Honest deterministic fallback for local-only planning and legacy projects.
     editorial = business in ("flowers", "furniture", "jewellery", "jewelry")
     menu = business in ("restaurant", "food", "bakery")
-    kinds = (["hero", "spotlight", "categories", "collection"] if editorial else
-             ["search", "categories", "collection", "statement"] if menu else
-             ["hero", "search", "categories", "collection"])
+    eyebrow, hero_title, featured, rail_title, statement = HOME_COPY.get(business, HOME_COPY["clothing"])
+    # Home is a storefront (hero, featured item, bestseller rail); the catalogue screen is for browsing.
+    kinds = (["hero", "categories", "spotlight", "collection"] if editorial else
+             ["hero", "categories", "spotlight", "collection", "statement"] if menu else
+             ["hero", "search", "categories", "collection", "spotlight"])
     if page != "home": kinds = ["search", "categories", "collection"]
     text = prompt.casefold()
     layout = requested_layout(prompt) or layout
     if "category-first" in text or "categories first" in text:
         kinds = ["categories", "search", "collection", "hero"] if page == "home" else ["categories", "search", "collection"]
+
+    def block(kind):
+        if kind == "hero":
+            return Block(kind=kind, title=hero_title, body=eyebrow)
+        if kind == "spotlight":
+            return Block(kind=kind, title=featured)
+        if kind == "statement":
+            return Block(kind=kind, title=statement)
+        if kind == "collection":
+            if page == "home":
+                return Block(kind=kind, title=rail_title, layout=requested_layout(prompt) or "rail")
+            return Block(kind=kind, title="Explore the collection", layout="cards" if menu and layout == "grid" else layout)
+        return Block(kind=kind, layout=layout if layout in ("grid", "cards", "editorial", "rail", "mosaic") else "grid")
+
     return Composition(hero_style="image" if editorial else "split" if menu else "typographic",
         category_style="tiles" if "category tiles" in text else "chips",
         image_ratio="portrait" if editorial else "landscape" if menu else "square",
         density="airy" if editorial else "compact" if menu else "balanced",
         card_style="flat" if editorial else "outlined",
         rationale="Domain-based local composition. Refine the brief for a custom planned arrangement.",
-        blocks=[Block(kind=kind, layout="cards" if menu and layout=="grid" else layout,
-            title="Explore the collection" if kind=="collection" else "A closer look" if kind=="spotlight" else "Made for your everyday" if kind=="statement" else "") for kind in kinds]).model_dump()
+        blocks=[block(kind) for kind in kinds]).model_dump()
 
 def ground_composition(value, references, prompt=""):
     plan=Composition.model_validate(value).model_dump()

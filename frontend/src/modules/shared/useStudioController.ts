@@ -22,14 +22,6 @@ export default function useStudioController() {
     }),
     [authOpen, setAuthOpen] = useState(false);
   const [refinePrompt, setRefinePrompt] = useState("");
-  useEffect(() => {
-    const requireLogin = (event: Event) => {
-      setNotice((event as CustomEvent<string>).detail);
-      setAuthOpen(true);
-    };
-    window.addEventListener("jinie-login-required", requireLogin);
-    return () => window.removeEventListener("jinie-login-required", requireLogin);
-  }, []);
   const [screenConfigs, setScreenConfigs] = useState<
     Record<string, ScreenConfigData>
   >({});
@@ -66,6 +58,14 @@ export default function useStudioController() {
   }, [device]);
   const [notice, setNotice] = useState(""),
     [reviewDirty, setReviewDirty] = useState(false);
+  useEffect(() => {
+    const requireLogin = (event: Event) => {
+      setNotice((event as CustomEvent<string>).detail);
+      setAuthOpen(true);
+    };
+    window.addEventListener("jinie-login-required", requireLogin);
+    return () => window.removeEventListener("jinie-login-required", requireLogin);
+  }, []);
   const fileInput = useRef<HTMLInputElement>(null);
   const actionRunning = useRef(false);
   const active =

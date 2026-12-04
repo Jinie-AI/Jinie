@@ -102,21 +102,45 @@ export default function EvidencePanel({
       <section className="panel">
         <h2>Validation, with context.</h2>
         <p className="subtle">
-          Structural checks and compilation are automated. They do not establish
-          model accuracy or replace testing the app on a phone.
+          Every build is tested automatically: acceptance results per requirement,
+          behaviour tests that use each screen in a real headless browser, native
+          compilation for Android and iOS, and structural checks. Installing on a
+          physical phone remains a manual step.
         </p>
-        {project.tests.map((t) => (
-          <div className="test-row" key={t.id}>
-            <span>{t.status === "passed" ? "✓" : "○"}</span>
-            <div>
-              <strong>{t.name}</strong>
-              <small>
-                {t.id} · {t.kind}
-              </small>
+        {(
+          [
+            ["acceptance", "Requirement acceptance"],
+            ["behaviour", "Behaviour tests (headless browser)"],
+            ["compilation", "Compilation"],
+            ["structural", "Structure"],
+            ["manual", "Manual"],
+          ] as const
+        ).map(([kind, title]) => {
+          const rows = project.tests.filter((t) => t.kind === kind);
+          if (!rows.length) return null;
+          const passed = rows.filter((t) => t.status === "passed").length;
+          return (
+            <div key={kind} className="test-group">
+              <h3>
+                {title} <small>{passed}/{rows.length} passed</small>
+              </h3>
+              {rows.map((t) => (
+                <div className="test-row" key={t.id}>
+                  <span>{t.status === "passed" ? "✓" : t.status === "failed" ? "✕" : "○"}</span>
+                  <div>
+                    <strong>{t.name}</strong>
+                    <small>
+                      {t.id}
+                      {t.requirement ? " · " + t.requirement : ""}
+                      {t.detail ? " · " + t.detail : ""}
+                    </small>
+                  </div>
+                  <span className="pill">{t.status.replace("_", " ")}</span>
+                </div>
+              ))}
             </div>
-            <span className="pill">{t.status}</span>
-          </div>
-        ))}
+          );
+        })}
       </section>
       <section className="panel">
         <h2>Component inventory</h2>

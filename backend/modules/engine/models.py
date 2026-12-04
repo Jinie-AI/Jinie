@@ -8,41 +8,80 @@ from modules.engine.domain import FEATURES, PAGES, ROOT, extract
 from modules.utilities.performance import memoized
 
 MODEL_DIR = ROOT / "models"
+INTAKE_DIR = MODEL_DIR / "intake"
+CODE_DIR = MODEL_DIR / "code"
+LAYOUT_PATH = MODEL_DIR / "layout.joblib"
 INTAKE_LOCK = RLock()
 CODE_LOCK = RLock()
+# The prompt the compiler uses for the product card; warmed in the background so builds are instant.
+PRODUCT_CARD_PROMPT = (
+    "Generate a React Native ProductCard with product, primary, dark, onOpen, onAdd props. Export default ProductCard."
+)
+
+
+def has_weights(folder):
+    """A checkpoint counts only when its weight files exist, not just its config."""
+    return (folder / "config.json").exists() and (
+        any(folder.glob("*.safetensors")) or (folder / "pytorch_model.bin").exists()
+    )
+
+
+def _json(path, default=None):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def code_architecture():
+    archs = (_json(CODE_DIR / "config.json", {}) or {}).get("architectures") or [""]
+    return "causal" if archs[0].endswith("ForCausalLM") else "seq2seq"
 
 
 def warmup():
-    """Load request-critical checkpoints ahead of use; keep CodeT5 lazy to save RAM."""
+    """Load intake + layout ahead of use; optionally pre-generate the product-card candidate."""
     import logging
+    import os
 
-    for name, exists, loader, lock in (
-        ("intake", MODEL_DIR / "intake/config.json", intake_model, INTAKE_LOCK),
-        ("layout", MODEL_DIR / "layout.joblib", layout_model, INTAKE_LOCK),
+    for name, ready, loader, lock in (
+        ("intake", has_weights(INTAKE_DIR), intake_model, INTAKE_LOCK),
+        ("layout", LAYOUT_PATH.exists(), layout_model, INTAKE_LOCK),
     ):
-        if exists.exists():
+        if ready:
             try:
                 with lock:
                     loader()
             except Exception as exc:
                 logging.getLogger(__name__).warning("%s warmup unavailable: %s", name, type(exc).__name__)
+    if has_weights(CODE_DIR) and os.getenv("JINIE_WARM_CODE", "1") == "1":
+        try:
+            code_candidate(PRODUCT_CARD_PROMPT)
+        except Exception as exc:
+            logging.getLogger(__name__).warning("code warmup unavailable: %s", type(exc).__name__)
+
+
+def intake_name():
+    base = (_json(INTAKE_DIR / "metrics.json", {}) or {}).get("base_model", "")
+    return "DeBERTa-v3" if "deberta" in base.lower() else "DistilBERT"
+
+
+def layout_source():
+    provenance = str((_json(MODEL_DIR / "layout_metrics.json", {}) or {}).get("provenance", ""))
+    return "RICO-trained Random Forest" if "RICO" in provenance else "synthetic-trained Random Forest"
 
 
 def status():
+    if has_weights(CODE_DIR):
+        code = ("Qwen2.5-Coder fine-tuned (LoRA) + validation" if code_architecture() == "causal"
+                else "CodeT5 candidate + validation")
+    else:
+        code = "Template fallback (weights missing)"
     return {
-        "intake": "DistilBERT (Trained Checkpoint)"
-        if (MODEL_DIR / "intake/config.json").exists()
-        else "Rules fallback (checkpoint unavailable)",
-        "layout": "Synthetic-trained Random Forest"
-        if (MODEL_DIR / "layout.joblib").exists()
-        else "Rules fallback (checkpoint unavailable)",
-        "code": (
-            "CodeT5 ProductCard specialization + behavior checks"
-            if (MODEL_DIR / "code/specialization.json").exists()
-            else "CodeT5 candidate + validation"
-        )
-        if (MODEL_DIR / "code/config.json").exists()
-        else "Template fallback (checkpoint unavailable)",
+        "intake": f"{intake_name()} (trained checkpoint)" if has_weights(INTAKE_DIR) else "Rules fallback (weights missing)",
+        "layout": ("Random Forest (trained on RICO real app screens)" if layout_source().startswith("RICO")
+                   else "Random Forest (synthetic bootstrap data)")
+        if LAYOUT_PATH.exists() else "Rules fallback (checkpoint unavailable)",
+        "code": code,
         "rag": "LocalComponentRAG (TF-IDF + Cosine Similarity over React Native UI Catalog)",
     }
 
@@ -61,10 +100,10 @@ def intake_model():
 
 
 @memoized(maxsize=64)
-# DistilBERT intake: classifies business, style, screens and features; explicit prompt rules reconcile the screen selection.
+# Transformer intake (DeBERTa-v3): classifies business, style, screens and features; explicit prompt rules reconcile the screen selection.
 def intake(prompt):
     baseline = extract(prompt)
-    if not (MODEL_DIR / "intake/config.json").exists():
+    if not has_weights(INTAKE_DIR):
         return baseline
     try:
         import torch
@@ -111,7 +150,10 @@ def intake(prompt):
             for k, v in pairs.items()
             if v >= threshold.get(k, threshold.get("default", 0.5))
         ]
-        baseline["pages"] = [p for p in PAGES if "page:" + p in selected] or [
+        # Every Jinie app keeps its catalogue flow (home, products, detail) unless the brief explicitly
+        # excludes a screen; the rule baseline already honours those exclusions.
+        core = [p for p in ("home", "products", "detail") if p in baseline["pages"]]
+        baseline["pages"] = [p for p in PAGES if "page:" + p in selected or p in core] or [
             "home",
             "products",
             "detail",
@@ -119,14 +161,14 @@ def intake(prompt):
         if "checkout" in baseline["pages"] and "cart" not in baseline["pages"]:
             baseline["pages"].append("cart")
         baseline["features"] = [f for f in FEATURES if "feature:" + f in selected]
-        baseline.update(source="DistilBERT", confidence=round(max(probs), 3))
+        baseline.update(source=intake_name(), confidence=round(max(probs), 3))
     except Exception as exc:
         baseline["warnings"].append(
             f"Intake checkpoint could not run; using rules: {type(exc).__name__}"
         )
-    from modules.component_generator.screen_contract import normalize_pages
+    from modules.component_generator.screen_contract import normalize_pages, with_home
 
-    baseline["pages"] = normalize_pages(baseline["pages"], prompt)
+    baseline["pages"] = with_home(normalize_pages(baseline["pages"], prompt), prompt)
     baseline["features"] = ["catalog"] + [p for p in baseline["pages"] if p in FEATURES]
     return baseline
 
@@ -160,7 +202,7 @@ def recommend(business, page, style):
                 {
                     "id": str(model.classes_[i]),
                     "score": round(float(probs[i]), 3),
-                    "source": "synthetic-trained Random Forest",
+                    "source": layout_source(),
                 }
                 for i in probs.argsort()[::-1][:3]
             ]
@@ -175,30 +217,56 @@ def recommend(business, page, style):
 
 @lru_cache(maxsize=1)
 def code_model():
+    import os
+
     import torch
-    from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
+    from transformers import AutoModelForCausalLM, AutoModelForSeq2SeqLM, AutoTokenizer
 
-    torch.set_num_threads(min(torch.get_num_threads(), 4))
-    p = MODEL_DIR / "code"
-    return AutoTokenizer.from_pretrained(
-        p, local_files_only=True
-    ), AutoModelForSeq2SeqLM.from_pretrained(p, local_files_only=True)
+    torch.set_num_threads(min(torch.get_num_threads(), int(os.getenv("JINIE_CODE_THREADS", "6"))))
+    tok = AutoTokenizer.from_pretrained(CODE_DIR, local_files_only=True)
+    if code_architecture() == "causal":
+        # float32 on CPU: CPUs without native bf16 run float32 fastest. GPU uses float16.
+        cuda = torch.cuda.is_available()
+        model = AutoModelForCausalLM.from_pretrained(
+            CODE_DIR, local_files_only=True, torch_dtype=torch.float16 if cuda else torch.float32
+        )
+        if cuda:
+            model = model.to("cuda")
+    else:
+        model = AutoModelForSeq2SeqLM.from_pretrained(CODE_DIR, local_files_only=True)
+    return tok, model.eval()
 
 
-@memoized(maxsize=8, ttl=3600)
-# CodeT5 candidate: proposes component code for validation; the compiler preserves the accepted working component.
+def _extract_code(text):
+    import re
+
+    match = re.search(r"```(?:jsx|javascript|js|tsx)?\s*\n(.*?)```", text, re.S)
+    return (match.group(1) if match else text).strip()
+
+
+@memoized(maxsize=8, ttl=86400)
+# Code model candidate: proposes component code for validation; the compiler preserves the accepted working component.
 def code_candidate(description):
-    if not (MODEL_DIR / "code/config.json").exists():
+    if not has_weights(CODE_DIR):
         return None
+    import os
+
     import torch
 
+    max_seconds = float(os.getenv("JINIE_CODE_MAX_SECONDS", "180"))
     with CODE_LOCK, torch.inference_mode():
         tok, model = code_model()
-        model.eval()
+        if code_architecture() == "causal":
+            system = (_json(CODE_DIR / "jinie_prompt.json", {}) or {}).get("system")
+            messages = ([{"role": "system", "content": system}] if system else []) + [
+                {"role": "user", "content": description}]
+            prompt = tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+            encoded = tok(prompt, return_tensors="pt").to(model.device)
+            output = model.generate(**encoded, max_new_tokens=1024, do_sample=False, repetition_penalty=1.05,
+                                    max_time=max_seconds, pad_token_id=tok.pad_token_id)
+            return _extract_code(tok.decode(output[0, encoded["input_ids"].shape[1]:], skip_special_tokens=True))
         output = model.generate(
             **tok(description, return_tensors="pt", truncation=True, max_length=256),
-            max_new_tokens=1024,
-            num_beams=4,
-            max_time=25,
+            max_new_tokens=1024, num_beams=4, max_time=25,
         )
     return tok.decode(output[0], skip_special_tokens=True)

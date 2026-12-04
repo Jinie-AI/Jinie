@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from modules.utilities.performance import memoized
 
 from modules.engine.domain import PRODUCTS, products
+from modules.engine.models import intake_name
 from modules.component_generator.composition import Composition, default_composition, ground_composition
 from modules.component_generator.design_retrieval import retrieve_layout_examples
 from modules.component_generator.custom_screens import InformationSection, complete_custom_screens
@@ -372,7 +373,7 @@ def _plan_requirements(prompt, reference, local_spec, rag_components=None):
                 ]
                 if x in pages
             ],
-            source="DistilBERT + LocalComponentRAG",
+            source=f"{intake_name()} + LocalComponentRAG",
             confidence=None,
             rag_components=rag_components or [],
             warnings=clean_local_warnings + ["Clarify: " + x for x in plan.questions],

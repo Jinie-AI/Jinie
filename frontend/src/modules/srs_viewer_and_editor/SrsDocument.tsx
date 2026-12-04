@@ -2,7 +2,7 @@ import { authHeaders } from "../shared/studioApi";
 import { useEffect, useState } from "react";
 type Document = {
   name: string;
-  sections: { title: string; note: string; entries: string[] }[];
+  sections: { title: string; note: string; entries: string[]; table?: { headers: string[]; rows: string[][] } }[];
 };
 export default function SrsDocument({
   url,
@@ -71,6 +71,20 @@ export default function SrsDocument({
                 </li>
               ))}
             </ul>
+            {section.table && (
+              <div className="table-scroll">
+                <table className="srs-table">
+                  <thead>
+                    <tr>{section.table.headers.map((h) => <th key={h}>{h}</th>)}</tr>
+                  </thead>
+                  <tbody>
+                    {section.table.rows.map((row, i) => (
+                      <tr key={i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}</tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </details>
         ))
       )}

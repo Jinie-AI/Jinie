@@ -1,7 +1,8 @@
 import { assetUrl } from "../shared/studioApi";
 import { API, request } from "../shared/studioApi";
 import type { StudioContext } from "../shared/useStudioController";
-// Deployment dashboard: downloads the generated project or requests configured Firebase web hosting deployment.
+import StorePublish from "./StorePublish";
+// Deployment dashboard: download the app-specific project, publish the native app to the stores, or host the web build.
 export default function DeployDashboard({
   project,
   busy,
@@ -28,16 +29,17 @@ export default function DeployDashboard({
       <span className="eyebrow">TAKE IT FURTHER</span>
       <h2>A build you can take with you.</h2>
       <p>
-        Download the React Native source for Expo and device testing, or publish
-        its browser build to your configured Firebase Hosting project.
+        Download this app's own React Native project, build an installable
+        Android app or publish to the app stores in one click, or host its web build.
       </p>
       <div className="deploy-cards">
         <div>
           <span>01 / NATIVE PROJECT</span>
           <h3>Open it. Run it. Make it yours.</h3>
           <p>
-            Includes source, app configuration, sample catalog, traceability and
-            build checks.
+            One file per approved screen, this app's theme, catalogue and store
+            identifiers, a tested Expo SDK 58 lockfile, plus SRS, traceability and
+            build checks in docs/.
           </p>
           {current ? (
             <a className="primary" href={assetUrl(API + endpoint("/download"))}>
@@ -68,6 +70,7 @@ export default function DeployDashboard({
           </button>
         </div>
       </div>
+      <StorePublish project={project} current={!!current} endpoint={endpoint} accept={accept} />
       {project.deployment && (
         <div className="alert">
           <a href={project.deployment.url} target="_blank" rel="noreferrer">

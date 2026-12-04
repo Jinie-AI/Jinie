@@ -15,6 +15,7 @@ def setup(monkeypatch):
     images._search_batch.cache_clear()
     monkeypatch.delenv("UNSPLASH_ACCESS_KEY", raising=False)
     monkeypatch.setattr(images, "_track", lambda urls: None)
+    monkeypatch.setattr(images, "LIBRARY_PATH", None)
     yield
     images._search_batch.cache_clear()
 

@@ -106,7 +106,8 @@ def test_complete_pipeline_and_edit():
     p = wait(p["id"])
     assert p["status"] == "ready", p.get("error")
     assert len(p["traceability"]) == 8
-    assert all("src/components/AppView.jsx" in t["files"] for t in p["traceability"])
+    assert all(t["files"][0] == p["screen_files"][t["page"]] for t in p["traceability"])
+    assert all(t["status"] == "passed" for t in p["tests"] if t["id"] in ("SCREENS-001", "SCREENS-002", "IMPORTS-001"))
     assert any(t["id"] == "FILES-001" and t["status"] == "passed" for t in p["tests"])
     assert client.get(url + "/preview/index.html").status_code == 200
     archive = client.get(url + "/download")
@@ -114,7 +115,12 @@ def test_complete_pipeline_and_edit():
     with zipfile.ZipFile(io.BytesIO(archive.content)) as z:
         assert "Test shop-jinie/App.jsx" in z.namelist()
         package = json.loads(z.read("Test shop-jinie/package.json"))
-        assert package["dependencies"]["react-native"] == "0.81.5"
+        assert package["dependencies"]["react-native"] == "0.88.1"
+        assert package["name"] == "test-shop"
+        assert "Test shop-jinie/src/components/AppView.jsx" not in z.namelist()
+        assert "Test shop-jinie/preview.jsx" not in z.namelist()
+        assert "Test shop-jinie/src/screens/CartScreen.jsx" in z.namelist()
+        assert b"| TEST-001 |" in z.read("Test shop-jinie/docs/TEST-REPORT.md")
     original = client.get(url + "/file", params={"path": "src/config.json"}).json()[
         "content"
     ]
@@ -231,7 +237,73 @@ def test_export_preserves_reviewed_components(monkeypatch):
     compiler.compile_project(p)
     generated = store.folder(p["id"]) / "source"
     assert (generated / "src/components/ProductCard.jsx").read_text(encoding="utf-8") == reviewed
-    assert (generated / "src/components/AppView.jsx").read_text(encoding="utf-8") == (compiler.TEMPLATES / "AppView.jsx").read_text(encoding="utf-8")
+    assert not (generated / "src/components/AppView.jsx").exists()
+    assert (generated / "src/AppShell.jsx").is_file()
+    assert all((generated / path).is_file() for path in p["screen_files"].values())
     config = json.loads((generated / "src/config.json").read_text(encoding="utf-8"))
     assert config["products"] == p["spec"]["products"]
     assert config["screen_configs"] == p["screen_configs"]
+
+
+def _export(name, prompt):
+    response = client.post("/api/projects", json={"name": name, "prompt": prompt})
+    assert response.status_code == 201, response.text
+    p = approve(response.json())
+    assert client.post(f"/api/projects/{p['id']}/build").status_code == 200
+    built = wait(p["id"])
+    assert built["status"] == "ready", built.get("error")
+    archive = zipfile.ZipFile(io.BytesIO(client.get(f"/api/projects/{p['id']}/download").content))
+    return built, {n.split("/", 1)[1]: archive.read(n) for n in archive.namelist() if not n.endswith("/")}
+
+
+def test_exports_are_app_specific():
+    """Evaluator issue: every export used to contain identical code. Different apps must differ."""
+    bakery, a = _export("Sweet Crumbs", "A bakery app where customers browse cakes, add to cart and contact us")
+    clinic, b = _export("Skin care", "Makeup app with homescreen, user profile, dont add settings. Include a medical record with patient name and patient id.")
+    screens_a = {k for k in a if k.startswith("src/screens/")}
+    screens_b = {k for k in b if k.startswith("src/screens/")}
+    assert screens_a != screens_b
+    assert "src/screens/MedicalRecordScreen.jsx" in screens_b and "src/screens/MedicalRecordScreen.jsx" not in screens_a
+    assert b"Patient name" in b["src/screens/MedicalRecordScreen.jsx"]
+    assert a["App.jsx"] != b["App.jsx"] and a["src/screens/index.js"] != b["src/screens/index.js"]
+    assert json.loads(a["app.json"])["expo"]["android"]["package"] != json.loads(b["app.json"])["expo"]["android"]["package"]
+    # Unused catalog components and preview-only files are not exported.
+    assert not any(k.startswith("src/components/HeroBanner") for k in a)
+    assert "preview.jsx" not in a
+    assert set(bakery["screen_files"]) == set(bakery["spec"]["pages"])
+
+
+def test_behaviour_tests_run_in_build(monkeypatch):
+    """Real browser acceptance tests run during the build and are linked to requirements."""
+    import shutil as _shutil
+    if not _shutil.which("node"):
+        pytest.skip("Node.js required")
+    monkeypatch.setenv("JINIE_BEHAVIOUR_TESTS", "1")
+    p = approve(new())
+    assert client.post(f"/api/projects/{p['id']}/build").status_code == 200
+    for _ in range(1200):
+        built = client.get("/api/projects/" + p["id"]).json()
+        if built["status"] != "building":
+            break
+        time.sleep(0.1)
+    behaviour = [t for t in built["tests"] if t["kind"] == "behaviour"]
+    if all(t["status"] == "not_run" for t in behaviour):
+        pytest.skip("No Edge/Chrome available for behaviour tests")
+    assert built["status"] == "ready", built.get("error")
+    assert any(t["name"] == "Checkout rejects missing name/address, then places an order" and t["status"] == "passed" for t in behaviour)
+    acceptance = [t for t in built["tests"] if t["kind"] == "acceptance"]
+    assert len(acceptance) == len(built["requirements"]) and all(t["status"] == "passed" for t in acceptance)
+    assert all(t["requirement"] for t in behaviour)
+
+
+def test_screens_tab_draft_is_the_real_generated_app():
+    p = new()
+    r = client.post(f"/api/projects/{p['id']}/draft-preview", json={"design": {**p["design"], "primary": "#123456"}})
+    assert r.status_code == 200, r.text
+    directory = r.json()["directory"]
+    page = client.get(f"/api/projects/{p['id']}/preview/draft/{directory}/index.html")
+    assert page.status_code == 200 and "app.js" in page.text
+    assert client.get(f"/api/projects/{p['id']}/preview/draft/{directory}/app.js").status_code == 200
+    # Only the compiled draft is served, never its source tree; the real project is untouched (no build yet).
+    assert client.get(f"/api/projects/{p['id']}/preview/draft/source/src/config.json").status_code == 404
+    assert client.get(f"/api/projects/{p['id']}").json()["build_revision"] is None

@@ -15,13 +15,29 @@ def test_shared_document_sections_and_actual_scope():
     text = srs_markdown(sample())
     for section in doc["sections"]:
         assert section["title"] in text
-    assert len(doc["sections"]) == 8
+    titles = [s["title"] for s in doc["sections"]]
+    for expected in ("1. Introduction", "2. Overall Description", "3.2 Functional Requirements", "3.3 Use Cases",
+                     "3.4 Non-Functional Requirements", "5. Traceability Matrix", "Appendix B. Revision History"):
+        assert expected in titles
     assert "PlannedCommerce" in text
     assert "CartItem:" not in text
     assert "Pending review" in text
     assert "Keyboard navigation" in text
     assert "Technology Stack" in text
-    assert "configured search, collection sections" in text
+    fr = next(s for s in doc["sections"] if s["title"] == "3.2 Functional Requirements")["table"]
+    assert fr["headers"][:3] == ["ID", "Screen", "Priority"] and "Add to bag" in fr["rows"][0][4]
+    assert "| REQ-001 |" in text
+
+
+def test_user_edits_override_generated_srs():
+    p = sample()
+    p["requirements"][0].update(priority="Should", acceptance=["Then the shop's own rule holds."])
+    p["srs_meta"] = {"purpose": "Custom purpose text.", "users": ["Wholesale buyers"]}
+    p["srs_history"] = [{"time": "2026-12-04T10:00:00", "revision": 3, "change": "Edited purpose"}]
+    text = srs_markdown(p)
+    assert "Custom purpose text." in text and "Wholesale buyers" in text
+    assert "Then the shop's own rule holds." in text and "| Should |" in text
+    assert "Edited purpose" in text
 
 
 def test_srs_generators_use_project_scope():
@@ -70,3 +86,25 @@ def test_srs_routes_share_content(monkeypatch):
         response = client.get("/api/projects/example/" + suffix)
         assert response.status_code == 200
     assert client.get("/api/projects/example/srs.json").json() == build_srs(sample())
+
+
+def test_srs_edit_endpoint_saves_and_records_history():
+    from test_studio import client, new
+    p = new()
+    rid = p["requirements"][0]["id"]
+    body = {"purpose": "Let regulars pre-order.", "users": ["Regular customers", " "],
+            "requirements": [{"id": rid, "priority": "Should", "acceptance": ["Then it works.", ""]}],
+            "nfr": [{"id": "NFR-001", "category": "Performance", "text": "Opens within 2 seconds on a mid-range phone."}]}
+    saved = client.put(f"/api/projects/{p['id']}/srs", json=body)
+    assert saved.status_code == 200, saved.text
+    saved = saved.json()
+    assert saved["srs_meta"]["users"] == ["Regular customers"]
+    assert saved["requirements"][0]["acceptance"] == ["Then it works."] and saved["requirements"][0]["priority"] == "Should"
+    assert saved["nfr"][0]["text"].startswith("Opens within") and len(saved["srs_history"]) == 1
+    doc = client.get(f"/api/projects/{p['id']}/srs.md").text
+    assert "Let regulars pre-order." in doc and "Then it works." in doc
+    assert client.put(f"/api/projects/{p['id']}/srs", json={"requirements": [{"id": "REQ-999"}]}).status_code == 422
+    # Saving the review keeps the SRS details on requirements.
+    reviewed = client.put(f"/api/projects/{p['id']}/review",
+                          json={k: saved[k] for k in ["requirements", "design"]} | {"business": saved["spec"]["business"]})
+    assert reviewed.status_code == 200 and reviewed.json()["requirements"][0]["priority"] == "Should"

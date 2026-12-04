@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { ScreenConfigData } from "./HtmlScreenMockup";
 import DesignPreview from "./DesignPreview";
+import RealAppScreen from "./RealAppScreen";
+import { useDraftPreview } from "./useDraftPreview";
 import DesignControls from "../design_preferences_panel/DesignControls";
 import type { Design, Project } from "../shared/types";
 import "../../styles/screens-workspace.css";
@@ -58,8 +60,14 @@ export default function ScreenShowcaseSection({
   );
   const disabled = busy || active;
   const invalidPrompt = !!refinement.trim() && refinement.trim().length < 8;
-  const mockup = (page: string) => (
-    <DesignPreview
+  const draft = useDraftPreview(project, screenConfigs);
+  const mockup = (page: string, compact = false) => (
+    <RealAppScreen
+      project={project}
+      draft={draft}
+      page={page}
+      compact={compact}
+      fallback={<DesignPreview
       project={project}
       page={page}
       configs={screenConfigs}
@@ -67,6 +75,7 @@ export default function ScreenShowcaseSection({
         setSelected(next);
         setView("single");
       }}
+    />}
     />
   );
 
@@ -296,12 +305,12 @@ export default function ScreenShowcaseSection({
           {view === "single" ? (
             <div className="screen-preview-stage">
               <span className="eyebrow">
-                {labelFor(selectedScreen)} · DESIGN PREVIEW
+                {labelFor(selectedScreen)} · GENERATED APP
               </span>
               {mockup(selectedScreen)}
               <p className="subtle">
-                Review your design here. The same accepted design is shown in
-                Preview.
+                This is the real generated app (tap around, it works). Preview and
+                the exported project contain exactly this app.
               </p>
             </div>
           ) : (
@@ -321,7 +330,7 @@ export default function ScreenShowcaseSection({
                       Customize ↗
                     </button>
                   </div>
-                  {mockup(page)}
+                  {mockup(page, true)}
                 </article>
               ))}
             </div>

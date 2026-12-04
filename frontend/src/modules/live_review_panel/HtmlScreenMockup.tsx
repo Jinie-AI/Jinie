@@ -24,7 +24,7 @@ export interface HtmlScreenMockupProps {
     name: string;
     price: number;
     image_url?: string;
-    image_credit?: { name: string; url: string; source_url: string };
+    image_credit?: { name: string; url: string; source_url: string; source?: string; license?: string };
     icon?: string;
     badge?: string;
     rating?: number;
@@ -1789,8 +1789,9 @@ export default function HtmlScreenMockup({
                   rel="noreferrer"
                   style={{ color: "inherit" }}
                 >
-                  Unsplash
+                  {product.image_credit!.source || "Unsplash"}
                 </a>
+                {product.image_credit!.license ? ` (${product.image_credit!.license})` : ""}
               </span>
             ))}
         </div>

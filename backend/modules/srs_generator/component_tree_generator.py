@@ -1,11 +1,13 @@
-"""Build the SRS component hierarchy from the accepted screen configuration."""
+"""Build the SRS component hierarchy from the accepted screens and the generated source files."""
 
 
-def generate_component_tree(requirements, screen_configs):
+def generate_component_tree(requirements, screen_configs, screen_files=None):
+    screen_files = screen_files or {}
     pages = list(dict.fromkeys(item["page"] for item in requirements))
-    tree = ["App -> AppView -> Header / Screen content / Navigation"]
+    tree = ["App.jsx -> AppShell (state, header, navigation) -> screens registry (src/screens/index.js)"]
     for page in pages:
         config = screen_configs.get(page, {})
+        component = (screen_files.get(page) or f"{page} screen").split("/")[-1].removesuffix(".jsx")
         composition = config.get("composition")
         if page in ("home", "products") and composition:
             blocks = [
@@ -14,13 +16,14 @@ def generate_component_tree(requirements, screen_configs):
                 if not (block["kind"] == "hero" and config.get("show_hero") is False)
                 and not (block["kind"] == "search" and config.get("show_search") is False)
             ]
-            tree.append(f"AppView -> {page} -> PlannedCommerce -> " + " / ".join(blocks))
+            tree.append(f"AppShell -> {component} -> PlannedCommerce -> " + " / ".join(blocks))
             if "collection" in blocks:
-                tree.append(f"{page} -> collection -> ProductCard -> Image / Name / Price / Actions")
+                tree.append(f"{component} -> collection -> ProductCard -> Image / Name / Price / Actions")
         elif page.startswith("custom_"):
-            sections = config.get("sections", [])
-            labels = [field.get("label", "Field") for section in sections for field in section.get("fields", [])]
-            tree.append(f"AppView -> {page} -> Information sections -> " + " / ".join(labels))
+            labels = [field.get("label", "Field") for section in config.get("sections", []) for field in section.get("fields", [])]
+            tree.append(f"AppShell -> {component} -> Information sections -> " + " / ".join(labels))
+        elif page in ("products", "search", "home"):
+            tree.append(f"AppShell -> {component} -> ProductCard list")
         else:
-            tree.append(f"AppView -> {page} -> Screen-specific content and controls")
+            tree.append(f"AppShell -> {component} -> screen content and controls")
     return tree

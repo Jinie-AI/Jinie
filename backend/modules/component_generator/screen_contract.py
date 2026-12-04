@@ -56,6 +56,13 @@ PAGE_ALIASES = {
     "profile": r"(?:user )?profile|account",
 }
 
+ACTION_PHRASES = {
+    "search": r"\bsearch(?:es|ing)?\s+(?:for|through|by|the|our|my|products?|items?)\b",
+    "detail": r"\b(?:view|see|open|read)\s+(?:the\s+)?(?:product\s+|item\s+)?details?\b",
+    "cart": r"\badd\s+(?:\w+\s+){0,3}to\s+(?:a|the|their|my|your)?\s*(?:cart|bag|basket)\b",
+    "checkout": r"\bcheck\s?out\b",
+}
+
 _GENERIC_SCREEN_WORDS = {
     "screen", "page", "new", "another", "different", "custom", "any", "kind",
     "application", "app", "mobile", "website",
@@ -123,6 +130,13 @@ def excluded_pages(prompt):
 
 
 # Screen contract: reconciles model suggestions with requested screens, exclusions and navigation dependencies.
+def with_home(pages, prompt):
+    """A shop app opens on a home screen (featured items, categories) unless the brief excludes it."""
+    if "products" in pages and "home" not in pages and "home" not in excluded_pages(prompt):
+        return ["home"] + list(pages)
+    return list(pages)
+
+
 def normalize_pages(pages, prompt):
     excluded = excluded_pages(prompt)
     custom = requested_custom_pages(prompt)
@@ -142,6 +156,11 @@ def normalize_pages(pages, prompt):
         explicit.append("profile")
     explicit = list(dict.fromkeys(explicit))
     listed = len(explicit) + len(custom) >= 2
+    # Screens described as things customers do ("search for items", "add them to a cart", "check out") are
+    # requested too, but they do not switch the brief into "only the listed screens" mode.
+    for page, action in ACTION_PHRASES.items():
+        if page not in excluded and page not in explicit and re.search(action, prompt, re.I):
+            explicit.append(page)
     if listed:
         pages = explicit + [page for page in pages if page.startswith("custom_")]
     result = [
@@ -169,6 +188,10 @@ def normalize_pages(pages, prompt):
             result.append("cart")
     if "checkout" in result and "cart" not in result:
         result.insert(result.index("checkout"), "cart")
+    # A bag, checkout or detail screen is unusable without a catalogue to pick items from
+    # ("browse cakes, add to cart, checkout" lists no products screen but clearly needs one).
+    if "products" not in result and "products" not in excluded and {"cart", "checkout", "detail"} & set(result):
+        result.insert(1 if result and result[0] == "home" else 0, "products")
     # Product cards navigate to detail. Preserve that interaction even when the
     # customer calls the catalogue something domain-specific such as clothes or laptop models.
     if "products" in result and "detail" not in result and "detail" not in excluded:

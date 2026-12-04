@@ -14,29 +14,35 @@ PAGES = [
     "settings",
     "profile",
 ]
+# Rule-fallback keywords (whole-word match; a trailing "s"/"es" plural also matches).
 BUSINESSES = {
-    "clothing": ["clothing", "fashion", "kapray", "kapre", "کپڑے", "boutique"],
-    "food": ["food", "restaurant", "khana", "کھانا", "burger", "biryani"],
-    "flowers": [
-        "flower",
-        "flowers",
-        "floral",
-        "bouquet",
-        "rose",
-        "roses",
-        "florist",
-        "blooms",
-        "phool",
-    ],
-    "electronics": ["electronics", "gadgets", "laptop", "الیکٹرانکس"],
-    "accessories": ["accessories", "bags", "belts"],
-    "furniture": ["furniture", "sofa", "فرنیچر"],
-    "beauty": ["beauty", "makeup", "cosmetics", "salon"],
-    "books": ["books", "bookshop", "کتاب", "kitab"],
-    "repair": ["repair", "مرمت"],
-    "jewellery": ["jewellery", "jewelry", "زیورات"],
-    "services": ["services", "barber", "booking", "خدمات"],
+    "clothing": ["clothing", "clothes", "fashion", "apparel", "garment", "boutique", "dress", "shirt", "t-shirt",
+                 "hoodie", "kurta", "jeans", "streetwear", "kapray", "kapre", "کپڑے"],
+    "food": ["food", "restaurant", "bakery", "baker", "cake", "cupcake", "bread", "pastry", "pastries", "dessert",
+             "sweet shop", "cafe", "café", "coffee", "pizza", "burger", "biryani", "grocery", "groceries",
+             "meal", "kitchen", "catering", "juice", "snack", "chocolate", "khana", "کھانا"],
+    "flowers": ["flower", "floral", "bouquet", "rose", "florist", "bloom", "plant nursery", "phool"],
+    "electronics": ["electronics", "gadget", "laptop", "computer", "headphone", "earbuds", "camera", "smartwatch",
+                    "mobile accessories", "phone store", "phone shop", "tech store", "الیکٹرانکس"],
+    "accessories": ["accessories", "bag", "handbag", "belt", "wallet", "watches", "sunglasses", "eyewear",
+                    "shoe", "sneaker", "hat", "cap"],
+    "furniture": ["furniture", "sofa", "chair", "table", "bed", "mattress", "home decor", "decor", "فرنیچر"],
+    "beauty": ["beauty", "makeup", "cosmetic", "skincare", "skin care", "perfume", "fragrance", "lipstick", "salon"],
+    "books": ["book", "bookshop", "bookstore", "novel", "stationery", "کتاب", "kitab"],
+    "repair": ["repair", "fix", "fixing", "mechanic", "servicing", "مرمت"],
+    "jewellery": ["jewellery", "jewelry", "jeweller", "jeweler", "ring", "necklace", "earring", "bracelet", "gold",
+                  "diamond", "زیورات"],
+    "services": ["services", "barber", "booking", "appointment", "clinic", "cleaning", "tutor", "tutoring",
+                 "spa", "laundry", "plumber", "electrician", "خدمات"],
 }
+_BUSINESS_PATTERNS = {
+    business: [re.compile(r"(?<![\w-])" + re.escape(w.casefold()) + r"(?:s|es)?(?![\w-])") for w in words]
+    for business, words in BUSINESSES.items()
+}
+
+
+def business_scores(text):
+    return {k: sum(bool(p.search(text)) for p in patterns) for k, patterns in _BUSINESS_PATTERNS.items()}
 FEATURES = [
     "catalog",
     "cart",
@@ -167,7 +173,7 @@ DOMAIN_REQUIREMENTS = {
 
 def extract(prompt):
     text = prompt.casefold()
-    scores = {k: sum(w in text for w in words) for k, words in BUSINESSES.items()}
+    scores = business_scores(text)
     business = max(scores, key=scores.get) if max(scores.values()) else "clothing"
 
     # Autonomous baseline: complete commerce flow for the domain

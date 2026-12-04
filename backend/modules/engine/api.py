@@ -3,6 +3,7 @@ from modules.srs_generator.non_functional_requirement_generator import generate_
 from modules.srs_generator.technology_stack_identifier import identify_technology_stack
 from modules.deployment_manager.service import deploy_project
 from modules.logger.events import log, now
+from modules.logger.setup import get_logger
 import io
 import json
 import os
@@ -25,10 +26,12 @@ from modules.engine import models, openai_planner
 from modules.utilities import store
 from modules.compiler.compiler import bundle, compile_project
 from modules.engine.domain import products
+from modules.engine.catalog_builder import brand_name, build_products
+from modules.engine.theme import brand_design
 from modules.component_generator.retrieval import retrieve_for_screens
 from modules.component_generator.images import assign_product_images
 from modules.component_generator.composition import default_composition
-from modules.tester.tester import Tester
+from modules.tester.tester import Tester, requirement_results, test_report_markdown
 from modules.component_generator.custom_screens import complete_custom_screens
 from modules.srs_generator.srs_document import build_srs, srs_markdown
 from modules.component_generator.screen_contract import (
@@ -37,6 +40,7 @@ from modules.component_generator.screen_contract import (
     PageId,
     excluded_pages,
     normalize_pages,
+    with_home,
 )
 
 from component_library.retrieverRAG import get_rag_components
@@ -46,6 +50,7 @@ from modules.utilities import auth
 router = APIRouter(prefix="/api", dependencies=[Depends(auth.authorize_workspace)])
 router.include_router(auth.router)
 JOBS = {}
+BUILD_LOGGER = get_logger("build")
 
 
 
@@ -92,6 +97,8 @@ class Requirement(BaseModel):
     page: PageId
     text: str = Field(min_length=5, max_length=12000)
     approved: bool = True
+    priority: Literal["Must", "Should", "Could"] = "Must"
+    acceptance: list[str] = Field(default_factory=list, max_length=12)
 
 
 class Review(BaseModel):
@@ -157,7 +164,7 @@ def create(req: Create, request: Request = None):
     spec = models.intake(canonical + "\n" + req.reference_text)
     timings["intake_ms"] = round((time.perf_counter() - started) * 1000, 2)
     stage_started = time.perf_counter()
-    spec["pages"] = normalize_pages(spec["pages"], canonical)
+    spec["pages"] = with_home(normalize_pages(spec["pages"], canonical), canonical)
     spec["page_requirements"] = {
         page: CAPABILITIES.get(
             page,
@@ -209,7 +216,9 @@ def create(req: Create, request: Request = None):
     spec["rag_components"] = rag_comps
     if api_plan:
         api_plan["rag_components"] = rag_comps
-    spec.setdefault("products", products(spec["business"]))
+    # Products come from what the brief says the customer sells (cakes, cupcakes, cookies...), not a fixed list.
+    if not spec.get("products"):
+        spec["products"] = build_products(req.prompt, spec["business"])
     stage_started = time.perf_counter()
     imagery = assign_product_images(spec)
     timings["images_ms"] = round((time.perf_counter() - stage_started) * 1000, 2)
@@ -224,6 +233,9 @@ def create(req: Create, request: Request = None):
     spec["page_requirements"] = custom_reqs
     req_list = generate_requirements(spec)
     design_tokens = req.design.model_dump()
+    if "design" not in req.model_fields_set:
+        # No colours chosen yet: start from a palette that fits the predicted business and style.
+        design_tokens.update(brand_design(spec["business"], spec["style"]))
     design_tokens["layout"] = recommendations[0]["id"]
     if spec.get("design"):
         design_tokens.update({k: v for k, v in spec["design"].items() if v})
@@ -255,7 +267,7 @@ def create(req: Create, request: Request = None):
     p = {
         "owner_id": request.state.user["id"] if request is not None and auth.firebase_enabled() else None,
         "id": pid,
-        "name": req.name,
+        "name": brand_name(req.prompt, req.name),
         "prompt": req.prompt,
         "canonical_prompt": canonical,
         "reference_text": req.reference_text,
@@ -474,16 +486,11 @@ def run_job(pid, cancel, rebuild_only=False):
         )
         source = store.folder(pid) / "source"
         config = json.loads((source / "src/config.json").read_text(encoding="utf-8"))
-        p["tests"] = [
-            {
-                "id": f"TEST-{i + 1:03}",
-                "requirement": r["id"],
-                "name": r["page"] + " is present in compiled configuration",
-                "status": "passed" if r["page"] in config["pages"] else "failed",
-                "kind": "structural",
-            }
-            for i, r in enumerate(p["requirements"])
-        ]
+        tester = Tester()
+        preview_path = store.folder(pid) / p["_pending_preview"]
+        log(p, "testing", "Running behaviour tests: opening each approved screen in a headless browser.")
+        behaviour = tester.run_behaviour_tests(preview_path, config, p["requirements"])
+        p["tests"] = requirement_results(p["requirements"], config, behaviour)
         p["tests"] += [
             {
                 "id": "BUILD-001",
@@ -492,15 +499,18 @@ def run_job(pid, cancel, rebuild_only=False):
                 "status": "passed",
                 "kind": "compilation",
             },
-            {
-                "id": "NATIVE-001",
-                "requirement": None,
-                "name": "Android/iOS device acceptance testing",
-                "status": "not_run",
-                "kind": "manual",
-            },
         ]
-        p["tests"] += Tester().run_tests(source, store.folder(pid) / p["_pending_preview"], config)
+        p["tests"] += tester.run_tests(source, preview_path, config)
+        p["tests"] += behaviour
+        p["tests"].append({
+            "id": "DEVICE-001",
+            "requirement": None,
+            "name": "Install on a physical Android/iOS device (use Deploy → Build Android app, or Expo Go)",
+            "status": "not_run",
+            "kind": "manual",
+        })
+        counts = {s: sum(t["status"] == s for t in p["tests"]) for s in ("passed", "failed", "not_run")}
+        log(p, "testing", f"Tests: {counts['passed']} passed, {counts['failed']} failed, {counts['not_run']} manual/not run.")
         timing["checks_ms"] = round((time.perf_counter() - stage_started) * 1000, 2)
         timing["build_total_ms"] = round((time.perf_counter() - build_started) * 1000, 2)
         store.write(pid, "test-results.json", json.dumps(p["tests"], indent=2))
@@ -532,6 +542,7 @@ def run_job(pid, cancel, rebuild_only=False):
         p.update(status="cancelled", stage="cancelled")
         log(p, "cancelled", "Build cancelled at a safe checkpoint. You can retry.")
     except Exception as exc:
+        BUILD_LOGGER.exception("Build failed", extra={"project_id": pid})
         p = fetch(pid)
         p.update(status="failed", error=str(exc))
         log(p, "error", str(exc))
@@ -660,14 +671,67 @@ def edit_file(pid: str, path: str, req: Edit):
         return p
 
 
+class DraftPreview(BaseModel):
+    design: Design | None = None
+    screen_configs: dict[str, dict] | None = None
+
+
+_DRAFT_LOCKS: dict[str, threading.Lock] = {}
+
+
+def draft_id(pid):
+    """Separate workspace for the review-time draft so it never touches the approved build or the export."""
+    import hashlib
+    return hashlib.sha256((pid + ":draft").encode()).hexdigest()[:32]
+
+
+@router.post("/projects/{pid}/draft-preview")
+# Screens tab: compiles the real generated app (same code generator and bundler as a build, no tests) from the
+# current, possibly unsaved, design so the screens under review are the app the customer will get.
+def draft_preview(pid: str, req: DraftPreview | None = None):
+    import copy
+    p = fetch(pid)
+    lock = _DRAFT_LOCKS.setdefault(pid, threading.Lock())
+    with lock:
+        started = time.perf_counter()
+        d = copy.deepcopy(p)
+        d["id"] = draft_id(pid)
+        if req and req.design:
+            d["design"] = {**d["design"], **req.design.model_dump()}
+        if req and req.screen_configs is not None:
+            d["screen_configs"] = {**(d.get("screen_configs") or {}), **req.screen_configs}
+        for item in d["requirements"]:
+            item["approved"] = True
+        d["model_warnings"] = []
+        d["components"] = []
+        try:
+            compile_project(d)
+            bundle(d)
+        except Exception as exc:
+            BUILD_LOGGER.warning("Draft preview failed: %s", exc, extra={"project_id": pid})
+            raise HTTPException(500, "The draft preview could not be compiled. Build the app to see details.") from None
+        directory = d.pop("_pending_preview")
+        root = store.folder(d["id"])
+        for old in root.glob("preview-*"):
+            if old.name != directory:
+                shutil.rmtree(old, ignore_errors=True)
+    return {"directory": directory, "revision": p["revision"], "ms": round((time.perf_counter() - started) * 1000)}
+
+
 @router.get("/projects/{pid}/preview/{asset:path}")
 def preview(pid: str, asset: str):
     if asset.startswith("~"):
         asset = asset.partition("/")[2]
     p = fetch(pid)
-    if p["build_revision"] is None:
-        raise HTTPException(409, "Build the project first.")
-    base = (store.folder(pid) / p.get("preview_directory", "preview")).resolve()
+    if asset.startswith("draft/"):
+        base = store.folder(draft_id(pid)).resolve()
+        asset = asset.removeprefix("draft/")
+        if not asset.startswith("preview-"):
+            raise HTTPException(404, "Preview asset not found")
+    else:
+        if p["build_revision"] is None:
+            raise HTTPException(409, "Build the project first.")
+        base = (store.folder(pid) / p.get("preview_directory", "preview")).resolve()
     path = (base / asset).resolve()
     if not path.is_relative_to(base) or not path.is_file():
         raise HTTPException(404, "Preview asset not found")
@@ -681,7 +745,7 @@ def preview(pid: str, asset: str):
         headers={
             "Cache-Control": "no-store",
             "Referrer-Policy": "no-referrer",
-            "Content-Security-Policy": "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https://images.unsplash.com; connect-src 'none'; font-src data:;",
+            "Content-Security-Policy": "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:; connect-src 'none'; font-src data:;",
         },
     )
 
@@ -698,18 +762,27 @@ def download(pid: str):
     archive_name = f"{customer_name}-jinie"
     ascii_name = archive_name.encode("ascii", "ignore").decode().strip(" .-") or "app-jinie"
     buf = io.BytesIO()
+    source_root = store.folder(pid) / "source"
+    # Studio-only files stay out of the app; build reports go to docs/ instead of the project root.
+    studio_only = {"preview.jsx"}
+    reports = {"traceability.json", "test-results.json"}
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in (store.folder(pid) / "source").rglob("*"):
-            if f.is_file():
-                z.write(
-                    f, archive_name + "/" + f.relative_to(store.folder(pid) / "source").as_posix()
-                )
+        for f in source_root.rglob("*"):
+            if not f.is_file():
+                continue
+            rel = f.relative_to(source_root).as_posix()
+            if rel in studio_only:
+                continue
+            if rel in reports or rel.startswith("model-candidates/"):
+                rel = "docs/" + rel
+            z.write(f, archive_name + "/" + rel)
         preview_dir = store.folder(pid) / p.get("preview_directory", "preview")
         if preview_dir.exists():
             for f in preview_dir.rglob("*"):
                 if f.is_file():
                     z.write(f, archive_name + "/web-build/" + f.relative_to(preview_dir).as_posix())
-        z.writestr(archive_name + "/SRS.md", srs_markdown(p))
+        z.writestr(archive_name + "/docs/SRS.md", srs_markdown(p))
+        z.writestr(archive_name + "/docs/TEST-REPORT.md", test_report_markdown(p))
     return Response(
         buf.getvalue(),
         media_type="application/zip",
@@ -837,3 +910,163 @@ def deploy(pid: str):
 
     threading.Thread(target=work, daemon=True).start()
     return p
+
+
+# ---- One-click native builds and app store submission (Expo Application Services) ----
+from fastapi import Form
+
+from modules.deployment_manager import store_deploy
+
+
+def _store_owner(request: Request):
+    user = getattr(request.state, "user", None)
+    if user and (user.get("is_guest") or str(user.get("id", "")).startswith("guest:")):
+        raise HTTPException(403, "Sign in with an account to build and publish apps.")
+    return (user or {}).get("id")
+
+
+class StoreDeploy(BaseModel):
+    target: Literal["apk", "play_store", "app_store"]
+
+
+class ExpoToken(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+
+
+@router.get("/store/status")
+def store_status(request: Request, refresh: bool = False):
+    return store_deploy.account_status(_store_owner(request), refresh)
+
+
+@router.post("/store/expo-token")
+def store_expo_token(req: ExpoToken, request: Request):
+    try:
+        return store_deploy.save_expo_token(_store_owner(request), req.token)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/store/google-key")
+async def store_google_key(request: Request, file: UploadFile = File(...)):
+    data = await file.read(64_001)
+    if len(data) > 64_000:
+        raise HTTPException(413, "Service-account keys are small JSON files.")
+    try:
+        email = store_deploy.save_google_key(_store_owner(request), data)
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise HTTPException(422, str(exc) if isinstance(exc, ValueError) else "Upload the JSON key file.") from exc
+    return {"saved": True, "service_account": email}
+
+
+@router.post("/store/apple-key")
+async def store_apple_key(request: Request, file: UploadFile = File(...), key_id: str = Form(...),
+                          issuer_id: str = Form(...), team_id: str = Form(...),
+                          team_type: str = Form("INDIVIDUAL")):
+    data = await file.read(16_001)
+    try:
+        store_deploy.save_apple_key(_store_owner(request), data, key_id.strip(), issuer_id.strip(),
+                                    team_id.strip(), team_type)
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise HTTPException(422, str(exc) if isinstance(exc, ValueError) else "Upload the .p8 key file.") from exc
+    return {"saved": True}
+
+
+@router.post("/projects/{pid}/store-deploy")
+# One-click store deployment: builds the current export on EAS (APK, Play Store or App Store) in the background.
+def store_deploy_project(pid: str, req: StoreDeploy, request: Request):
+    owner = _store_owner(request)
+    with store.LOCK:
+        p = mutable(pid)
+        if p["status"] != "ready" or p["build_revision"] != p["revision"]:
+            raise HTTPException(409, "Build the current revision before publishing.")
+        if (p.get("store") or {}).get("status") in {"PREPARING", "IN_QUEUE", "NEW", "IN_PROGRESS", "PENDING_CANCEL"}:
+            raise HTTPException(409, "A store build for this app is already running.")
+        if p.get("owner_id") != owner and owner is not None:
+            raise HTTPException(404, "Project not found")
+        try:
+            return store_deploy.start(p, req.target)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/projects/{pid}/store-deploy/refresh")
+# "Check again": fetches the latest EAS state for a queued, timed-out or interrupted store build.
+def store_deploy_refresh(pid: str, request: Request):
+    owner = _store_owner(request)
+    p = fetch(pid)
+    if p.get("owner_id") != owner and owner is not None:
+        raise HTTPException(404, "Project not found")
+    try:
+        return store_deploy.refresh(p)
+    except Exception as exc:
+        raise HTTPException(502, "Could not reach Expo: " + str(exc)[-300:]) from None
+
+
+# ---- SRS editor: purpose, users, constraints, assumptions, priorities, acceptance criteria and NFRs ----
+class NfrItem(BaseModel):
+    id: str = Field(pattern=r"^NFR-\d{3}$")
+    category: str = Field(min_length=2, max_length=60)
+    text: str = Field(min_length=5, max_length=2000)
+
+
+class RequirementDetail(BaseModel):
+    id: str
+    priority: Literal["Must", "Should", "Could"] = "Must"
+    acceptance: list[str] = Field(default_factory=list, max_length=12)
+
+
+class SrsEdit(BaseModel):
+    purpose: str | None = Field(None, max_length=4000)
+    users: list[str] | None = Field(None, max_length=12)
+    constraints: list[str] | None = Field(None, max_length=20)
+    assumptions: list[str] | None = Field(None, max_length=20)
+    requirements: list[RequirementDetail] = Field(default_factory=list, max_length=12)
+    nfr: list[NfrItem] | None = Field(None, max_length=30)
+
+
+@router.put("/projects/{pid}/srs")
+# SRS editing: stores user-authored SRS content (it overrides generated defaults) and records a revision history entry.
+def edit_srs(pid: str, req: SrsEdit):
+    with store.LOCK:
+        p = mutable(pid)
+        meta = p.setdefault("srs_meta", {})
+        changes = []
+        for key in ("purpose", "users", "constraints", "assumptions"):
+            value = getattr(req, key)
+            if value is None:
+                continue
+            value = value.strip() if isinstance(value, str) else [v.strip() for v in value if v.strip()]
+            if value != meta.get(key):
+                meta[key] = value
+                changes.append(key)
+        known = {r["id"]: r for r in p["requirements"]}
+        for detail in req.requirements:
+            target = known.get(detail.id)
+            if target is None:
+                raise HTTPException(422, f"Unknown requirement {detail.id}.")
+            acceptance = [a.strip() for a in detail.acceptance if a.strip()]
+            if target.get("priority", "Must") != detail.priority or target.get("acceptance", []) != acceptance:
+                target.update(priority=detail.priority, acceptance=acceptance)
+                changes.append(detail.id)
+        if req.nfr is not None:
+            nfr = [n.model_dump() for n in req.nfr]
+            if len({n["id"] for n in nfr}) != len(nfr):
+                raise HTTPException(422, "NFR IDs must be unique.")
+            if nfr != p.get("nfr"):
+                p["nfr"] = nfr
+                changes.append("non-functional requirements")
+        if changes:
+            p.setdefault("srs_history", []).append(
+                {"time": now(), "revision": p["revision"], "change": "Edited " + ", ".join(changes)})
+            log(p, "srs", "SRS updated: " + ", ".join(changes) + ".")
+        return p
+
+
+@router.get("/projects/{pid}/logs")
+# Project log export: every timestamped event of this project (stage, level, message) as a text file.
+def project_logs(pid: str):
+    p = fetch(pid)
+    lines = [f"{e['time']}  {e.get('level', 'info').upper():<7}  {e['stage']:<12}  {e['message']}" for e in p["events"]]
+    header = f"Jinie activity log - {p['name']} ({pid})\nRevision {p['revision']}, status {p['status']}\n\n"
+    return Response(header + "\n".join(lines) + "\n", media_type="text/plain; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="jinie-log-{pid[:8]}.txt"'})

@@ -129,7 +129,7 @@ def authorize_workspace(request: Request):
     match = re.match(r"^/api/projects/([^/]+)(?:/(.*))?$", request.url.path)
     suffix = match.group(2) if match else ""
     if not token and request.method == "GET" and match and (
-        (suffix or "").startswith("preview/") or suffix in {"download", "srs.pdf", "srs.json", "srs.md"}
+        (suffix or "").startswith("preview/") or suffix in {"download", "srs.pdf", "srs.json", "srs.md", "logs"}
     ):
         asset = request.query_params.get("asset_token", "")
         if (suffix or "").startswith("preview/~"):
@@ -142,7 +142,7 @@ def authorize_workspace(request: Request):
         from modules.utilities import guest_sessions
         user = guest_sessions.identity(request.headers.get("x-jinie-guest", ""))
         if not user and request.method == "GET" and match and (
-            (suffix or "").startswith("preview/") or suffix in {"download", "srs.pdf", "srs.json", "srs.md"}
+            (suffix or "").startswith("preview/") or suffix in {"download", "srs.pdf", "srs.json", "srs.md", "logs"}
         ):
             asset = request.query_params.get("asset_token", "")
             if (suffix or "").startswith("preview/~"):

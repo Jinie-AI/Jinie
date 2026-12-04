@@ -6,6 +6,8 @@ export type Requirement = {
   page: string;
   text: string;
   approved: boolean;
+  priority?: "Must" | "Should" | "Could";
+  acceptance?: string[];
 };
 export type Design = {
   primary: string;
@@ -49,7 +51,7 @@ export type Project = {
       category?: string;
       description?: string;
       image_url?: string;
-      image_credit?: { name: string; url: string; source_url: string };
+      image_credit?: { name: string; url: string; source_url: string; source?: string; license?: string };
       icon?: string;
       badge?: string;
       rating?: number;
@@ -60,8 +62,8 @@ export type Project = {
   models: Record<string, string>;
   model_warnings: string[];
   recommendations: { id: string; score: number | null; source: string }[];
-  events: { id: number; stage: string; message: string; time: string }[];
-  tests: { id: string; name: string; status: string; kind: string }[];
+  events: { id: number; stage: string; message: string; time: string; level?: "info" | "warning" | "error" }[];
+  tests: { id: string; name: string; status: string; kind: string; requirement?: string | null; detail?: string }[];
   traceability: {
     requirement: string;
     page: string;
@@ -77,8 +79,23 @@ export type Project = {
     file: string;
   }[];
   deployment: { url: string; time: string } | null;
+  store?: StoreBuild;
+  screen_files?: Record<string, string>;
   feedback: { id: string; text: string; requirement_id: string }[];
   nfr: { id: string; category?: string; text: string }[];
+  srs_meta?: { purpose?: string; users?: string[]; constraints?: string[]; assumptions?: string[] };
+  srs_history?: { time: string; revision: number; change: string }[];
   rag_components?: RetrievedComponent[];
 };
-export type Summary = { id: string; name: string; status: string; updated_at?: string };
+export type StoreBuild = {
+  target: "apk" | "play_store" | "app_store";
+  build_id?: string | null;
+  status: string;
+  error?: string | null;
+  artifact_url?: string | null;
+  build_page?: string | null;
+  qr?: string | null;
+  revision?: number;
+  project_id?: string;
+};
+export type Summary ={ id: string; name: string; status: string; updated_at?: string };

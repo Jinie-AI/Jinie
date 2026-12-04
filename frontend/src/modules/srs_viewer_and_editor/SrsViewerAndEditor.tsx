@@ -1,5 +1,6 @@
 import { assetUrl } from "../shared/studioApi";
 import SrsDocument from "./SrsDocument";
+import SrsDetailsEditor from "./SrsDetailsEditor";
 import { API, pages } from "../shared/studioApi";
 import type { StudioContext } from "../shared/useStudioController";
 // Module 13 - SRS Review: lets users edit, select and approve requirements before accepting the screen design.
@@ -16,6 +17,7 @@ export default function SrsViewerAndEditor({
   action,
   updateRequirement,
   saveReview,
+  accept,
 }: Pick<
   StudioContext,
   | "project"
@@ -33,6 +35,7 @@ export default function SrsViewerAndEditor({
   | "action"
   | "updateRequirement"
   | "saveReview"
+  | "accept"
 >) {
   if (!project) return null;
   return (
@@ -81,6 +84,16 @@ export default function SrsViewerAndEditor({
               }}
             >
               <span>📄</span> Export SRS PDF ↓
+            </a>
+            <a
+              href={assetUrl(API + endpoint("/srs.md"))}
+              target="_blank"
+              rel="noreferrer"
+              download={`SRS_${project.name}.md`}
+              className="secondary"
+              style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "10px 14px", fontSize: 12 }}
+            >
+              Markdown ↓
             </a>
           </div>
         </div>
@@ -337,65 +350,13 @@ export default function SrsViewerAndEditor({
           </div>
         </div>
 
-        {/* Section 2: Non-Functional Requirements */}
-        <div
-          style={{
-            marginBottom: 24,
-            borderTop: "1px solid var(--line)",
-            paddingTop: 20,
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              marginBottom: 12,
-            }}
-          >
-            <div>
-              <h3
-                style={{
-                  fontSize: 16,
-                  fontWeight: 700,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                }}
-              >
-                <span style={{ color: "var(--purple)" }}>2.</span>{" "}
-                Non-Functional Requirements (NFR)
-              </h3>
-              <p className="subtle" style={{ margin: "2px 0 0", fontSize: 11 }}>
-                Performance, accessibility and persistence targets to validate
-                in the working app.
-              </p>
-            </div>
-            <span className="pill">
-              {project.nfr?.length || 5} Quality targets
-            </span>
-          </div>
-
-          <div className="nfr-grid">
-            {(project.nfr || []).map((n) => (
-              <div className="nfr-card" key={n.id}>
-                <div className="nfr-card-header">
-                  <span className="id-badge">{n.id}</span>
-                  <span
-                    className="pill"
-                    style={{
-                      fontSize: 9,
-                      background: "rgba(124, 92, 224, 0.1)",
-                    }}
-                  >
-                    {n.category || "Quality"}
-                  </span>
-                </div>
-                <p>{n.text}</p>
-              </div>
-            ))}
-          </div>
-        </div>
+        <SrsDetailsEditor
+          project={project}
+          endpoint={endpoint}
+          accept={accept}
+          disabled={active || busy}
+          setNotice={setNotice}
+        />
 
         <SrsDocument
           url={API + endpoint("/srs.json")}

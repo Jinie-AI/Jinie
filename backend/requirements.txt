@@ -12,10 +12,14 @@ pytest>=8,<9
 transformers==4.57.1
 torch>=2.6,<3
 safetensors>=0.4
+sentencepiece>=0.2  # DeBERTa-v3 tokenizer files
 
 # Optional OpenAI requirements planner
 openai>=1.68,<3
 python-dotenv>=1,<2
+
+# Install QR codes for one-click Android builds (pure Python)
+segno>=1.6,<2
 
 # SRS export and account validation
 reportlab>=4,<5

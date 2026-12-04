@@ -945,6 +945,15 @@ export default function AppView({
                           " selected"
                         : "Your bag is empty. Discover something you love.")}
                   </Text>
+                  {count === 0 && config.pages.includes("products") && (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => go("products")}
+                      style={{ alignSelf: "flex-start", backgroundColor: config.primary, borderRadius: 10, paddingHorizontal: 16, paddingVertical: 11, marginBottom: 12 }}
+                    >
+                      <Text style={{ color: primaryInk, fontWeight: "700", fontSize: 12 }}>Start shopping →</Text>
+                    </Pressable>
+                  )}
                   {config.products
                     .filter((p) => cart[p.id])
                     .map((p) => (
@@ -1303,7 +1312,7 @@ export default function AppView({
               {page === "about" && (
                 <>
                   <Text style={[s.heading, { color: fg }]}>
-                    {sc.title || "A Thoughtful Story"}
+                    {sc.title || "Our story"}
                   </Text>
                   <Text
                     style={[
@@ -1317,6 +1326,7 @@ export default function AppView({
                     ]}
                   >
                     {sc.subtitle ||
+                      config.about?.story ||
                       config.name +
                         " brings together carefully selected " +
                         config.business +
@@ -1341,14 +1351,14 @@ export default function AppView({
                         marginBottom: 4,
                       }}
                     >
-                      Our Quality Promise
+                      {config.about?.promise_title || "Our Quality Promise"}
                     </Text>
                     <Text
                       style={{ color: muted, fontSize: 11, lineHeight: 16 }}
                     >
-                      Authentic sourcing, community integrity, and long-lasting
-                      durability across every item in our {config.business}{" "}
-                      collection.
+                      {config.about?.promise ||
+                        "Authentic sourcing, community integrity, and long-lasting durability across every item in our " +
+                          config.business + " collection."}
                     </Text>
                   </View>
                 </>
@@ -1720,10 +1730,14 @@ export default function AppView({
               <Text style={[s.footer, { color: muted }]}>
                 Made with Jinie · Responsive React Native & Web Experience
               </Text>
-              {config.products.filter((product) => product.image_credit).map((product) => (
+              {/* Photo credits (required by Creative Commons licences): all on About, or Shop when there is no About; the product's own on Detail. */}
+              {config.products.filter((product) => product.image_credit && (
+                page === "about" || (page === "products" && !config.pages.includes("about")) ||
+                (page === "detail" && selected && product.id === selected.id))).map((product) => (
                 <Text key={product.id + "-credit"} style={{ color: muted, fontSize: 10, textAlign: "center", marginBottom: 4 }}>
                   Photo by <Text accessibilityRole="link" onPress={() => Linking.openURL(product.image_credit.url)}>{product.image_credit.name}</Text>
-                  {" on "}<Text accessibilityRole="link" onPress={() => Linking.openURL(product.image_credit.source_url)}>Unsplash</Text>
+                  {" on "}<Text accessibilityRole="link" onPress={() => Linking.openURL(product.image_credit.source_url)}>{product.image_credit.source || "Unsplash"}</Text>
+                  {product.image_credit.license ? " (" + product.image_credit.license + ")" : ""}
                 </Text>
               ))}
             </ScrollView>

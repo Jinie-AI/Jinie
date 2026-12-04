@@ -91,7 +91,7 @@ export default function ProductCard({
           )}
         </View>
 
-        <View style={styles.info}>
+        <View style={[styles.info, horizontal && { flex: 1, minWidth: 0, marginTop: 0 }]}>
           <View style={styles.categoryRow}>
             <Text
               style={[styles.category, { color: dark ? "#b9b2c9" : "#7d748c" }]}
@@ -115,7 +115,7 @@ export default function ProductCard({
         </View>
       </Pressable>
 
-      <View style={styles.bottom}>
+      <View style={[styles.bottom, horizontal && { flexDirection: "column", alignItems: "flex-end", gap: 6, marginTop: 0 }]}>
         <Text style={[styles.price, { color: dark ? "#f6f3ff" : "#221d32" }]}>
           Rs. {product.price.toLocaleString()}
         </Text>
@@ -124,9 +124,9 @@ export default function ProductCard({
             accessibilityRole="button"
             accessibilityLabel={"Add " + product.name + " to bag"}
             onPress={onAdd}
-            style={[styles.add, { backgroundColor: primary }]}
+            style={[styles.add, horizontal && { minWidth: 64, minHeight: 36 }, { backgroundColor: primary }]}
           >
-            <Text style={[styles.addIcon, { color: primaryInk }]}>Add to cart</Text>
+            <Text style={[styles.addIcon, { color: primaryInk }]}>{horizontal ? "+ Add" : "Add to cart"}</Text>
           </Pressable>
         )}
       </View>

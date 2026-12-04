@@ -43,6 +43,7 @@ export async function request<T>(
     if (controller.signal.aborted)
       throw new Error(
         "The server took too long to respond. Check recent projects before trying again; the server may still finish saving your request.",
+        { cause: error },
       );
     throw error;
   } finally {
