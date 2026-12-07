@@ -1,11 +1,86 @@
 {
-  "scope": "ProductCard specialization only",
-  "synthetic_bootstrap": true,
-  "known_component_prompt_checks": {
-    "passed": 4,
-    "total": 4
+ "base_model": "Qwen/Qwen2.5-Coder-0.5B-Instruct",
+ "method": "LoRA r=16 (attention + MLP), merged",
+ "device": "cpu",
+ "dataset": {
+  "rows": 997,
+  "by_source": {
+   "jinie": 700,
+   "github": 297
   },
-  "independent_generalization_accuracy": null,
-  "evidence": "docs/codet5-repair-results.json",
-  "warning": "These are regression checks, not an independent accuracy estimate."
+  "by_split": {
+   "validation": 64,
+   "train": 838,
+   "test": 95
+  },
+  "github_repos": 74,
+  "split": "by repository (test projects never seen in training)",
+  "sources": "permissively licensed GitHub React Native repos + React Native docs examples + Jinie catalogue"
+ },
+ "training": {
+  "epochs": 1,
+  "steps": 104,
+  "effective_batch": 8,
+  "max_len": 1280,
+  "runtime_hours": 2.06,
+  "train_loss_first": 0.9836,
+  "train_loss_last": 0.2716,
+  "eval_loss": 0.7044
+ },
+ "evaluation": {
+  "test_components": 35,
+  "max_new_tokens": 700,
+  "decoding": "greedy",
+  "finetuned": {
+   "all": {
+    "n": 35,
+    "valid_rate": 0.9714,
+    "chrF_vs_reference": 40.2,
+    "avg_lines": 8.6,
+    "failure_reasons": {
+     "import not allowed": 1
+    }
+   },
+   "jinie": {
+    "n": 20,
+    "valid_rate": 1.0,
+    "chrF_vs_reference": 69.36,
+    "avg_lines": 3.5,
+    "failure_reasons": {}
+   },
+   "github": {
+    "n": 15,
+    "valid_rate": 0.9333,
+    "chrF_vs_reference": 23.46,
+    "avg_lines": 15.5,
+    "failure_reasons": {
+     "import not allowed": 1
+    }
+   }
+  },
+  "base": {
+   "all": {
+    "n": 35,
+    "valid_rate": 1.0,
+    "chrF_vs_reference": 34.22,
+    "avg_lines": 32.0,
+    "failure_reasons": {}
+   },
+   "jinie": {
+    "n": 20,
+    "valid_rate": 1.0,
+    "chrF_vs_reference": 45.79,
+    "avg_lines": 33.9,
+    "failure_reasons": {}
+   },
+   "github": {
+    "n": 15,
+    "valid_rate": 1.0,
+    "chrF_vs_reference": 27.64,
+    "avg_lines": 29.5,
+    "failure_reasons": {}
+   }
+  },
+  "note": "valid_rate = passes esbuild + allowed-imports check; chrF = character similarity to the real reference component"
+ }
 }

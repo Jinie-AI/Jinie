@@ -83,7 +83,8 @@ def use_cases(pages, configs, name):
     for page in pages:
         if page.startswith("custom_"):
             config = configs.get(page) or {}
-            action = "fill in and save the record" if config.get("interaction") == "form" else "review the information"
+            action = {"form": "fill in and save the record", "collection": "browse the products and add one to the bag",
+                      "login": "sign in with an email and password"}.get(config.get("interaction"), "review the information")
             cases.append([page_title(page, configs), "Customer / staff", f"Open {page_title(page, configs)} → {action}",
                           "Record saved on the device" if config.get("interaction") == "form" else "Information shown", page])
     return [[f"UC-{i:02}"] + row for i, row in enumerate(cases, 1)]

@@ -32,7 +32,7 @@ export type Project = {
   prompt: string;
   status: string;
   stage: string;
-  error?: string;
+  error?: string | null;
   revision: number;
   build_revision: number | null;
   renderer_version?: number;
@@ -78,7 +78,7 @@ export type Project = {
     used: boolean;
     file: string;
   }[];
-  deployment: { url: string; time: string } | null;
+  deployment: { url: string; time: string; qr?: string | null; site?: string } | null;
   store?: StoreBuild;
   screen_files?: Record<string, string>;
   feedback: { id: string; text: string; requirement_id: string }[];

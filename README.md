@@ -88,13 +88,13 @@ The current project workspace is intended for local, single-user operation. Acco
 
 | Resource | Role | Location |
 | --- | --- | --- |
-| DistilBERT | Predicts supported intake labels such as domain, style and screens; explicit prompt rules refine the result | `models/intake/` |
-| Random Forest | Ranks supported layout options from domain, page and style | `models/layout.joblib` |
-| CodeT5 | Produces specialized ProductCard candidates that undergo validation | `models/code/` |
+| DeBERTa-v3-base | Predicts supported intake labels such as domain, style and screens; explicit prompt rules refine the result | `models/intake/` |
+| Random Forest (RICO) | Ranks supported layout options from domain, page and style | `models/layout.joblib` |
+| Qwen2.5-Coder-0.5B + LoRA | Produces React Native component candidates (ProductCard in the compiler) that undergo validation | `models/code/` (the ~1 GB `model.safetensors` is not committed; see `training/local/README.md`, or set `JINIE_CODE_DIR`) |
 | Component RAG | Retrieves relevant catalogue references using TF-IDF and cosine similarity | `backend/component_library/` and `backend/modules/component_generator/retrieval.py` |
 | Architecture planner | Refines requirements, custom sections, design tokens and supported compositions when configured | `backend/modules/engine/` |
 
-The compiler assembles the executable project from validated configuration and supported renderer components. Retrieved references guide planning; they are not automatically installed as third-party code. CodeT5 candidates are retained as inspectable artifacts after checks, while the accepted base screen component is preserved.
+The compiler assembles the executable project from validated configuration and supported renderer components. Retrieved references guide planning; they are not automatically installed as third-party code. Code-model candidates are retained as inspectable artifacts after checks, while the accepted base screen component is preserved.
 
 Checkpoint weights are loaded locally. Missing or unusable checkpoints activate the available fallback logic. Adding dataset rows does not update a model until training runs and the resulting checkpoint is installed.
 
@@ -134,12 +134,12 @@ frontend/
 models/                     Local inference checkpoints
 training/
   data/                     Training datasets and audit metadata
-  01_DistilBERT.ipynb        Intake training notebook
-  02_RandomForest.ipynb      Layout training notebook
-  03_CodeT5.ipynb            Component training notebook
-  train_intake.py            Intake training entry point
-  train_layout.py            Layout training entry point
-  train_code.py              Component training entry point
+  kaggle/intake/             DeBERTa-v3 intake training (Kaggle GPU)
+  kaggle/layout/             RICO Random Forest layout training
+  kaggle/code/               Qwen2.5-Coder LoRA training, merge and evaluation
+  local/                     Local CPU pipeline for the code model (collect, build, train)
+  01_DistilBERT.ipynb, 02_RandomForest.ipynb, 03_CodeT5.ipynb, train_*.py
+                             Earlier-generation training entry points (superseded)
 scripts/                    Build, validation and maintenance tools
 tests/                      Regression tests
 runtime/                    Saved projects and generated builds

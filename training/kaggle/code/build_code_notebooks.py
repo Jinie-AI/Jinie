@@ -81,14 +81,14 @@ data_cells = [
 - On huggingface.co open `bigcode/the-stack-dedup` and **accept the terms**.
 - Add-ons → Secrets → add `HF_TOKEN` (your HF read token) and switch it **on** for this notebook.
 
-Trial first: set `TRIAL = True`, Run All (~20 min). Then `TRIAL = False` → **Save & Run All (Commit)** (~4–6 h).
+Trial first: set `TRIAL = True`, Run All (~20 min). Then `TRIAL = False` → **Save & Run All (Commit)** (~2–3 h total).
 """),
     code("""
 # ---- Configuration ----
 TRIAL = False
-TARGET = 42000                     # candidates before validation (~30k+ survive)
+TARGET = 15000                     # candidates before validation (~10k+ survive; ~2 h total)
 PLAN = "jsx:7,typescript:30,javascript:90"   # folder:max_shards (stops early when TARGET is reached)
-JINIE_DESCRIPTIONS = 3             # requests written per Jinie component variant
+JINIE_DESCRIPTIONS = 2             # requests written per Jinie component variant
 GEN_MODEL = "Qwen/Qwen2.5-7B-Instruct"
 WORK = "/kaggle/working"
 VENV = "/kaggle/tmp/vllm-env"
@@ -154,7 +154,7 @@ for line in open(f"{WORK}/validated.jsonl", encoding="utf-8"):
     valid.append(row)
 print(Counter(r["source"] for r in valid), errors.most_common(8))
 '''),
-    md("## 4 · Qwen writes a request for every component (GPU, ~2–3 h)"),
+    md("## 4 · Qwen writes a request for every component (GPU, ~1 h)"),
     code('''
 if ENGINE == "hf":   # transformers fallback is ~10x slower: keep the run inside Kaggle's 12h limit
     print("WARNING: vLLM unavailable -> describing at most 5000 GitHub components")
@@ -225,7 +225,7 @@ train_cells = [
 - **Add Input → Notebooks →** select your *02 code dataset* notebook (its `code_dataset.jsonl` is found automatically).
 - To **resume** a run stopped by the time limit, also add *this* notebook's previous version as input.
 
-Trial first: `TRIAL = True`, Run All (~25 min). Then `TRIAL = False` → **Save & Run All (Commit)** (~10–11 h).
+Trial first: `TRIAL = True`, Run All (~25 min). Then `TRIAL = False` → **Save & Run All (Commit)** (~5 h).
 Download `code_model.zip` from Output → unzip into `Jinie/models/code/` (replace the old folder).
 """),
     code("""
@@ -233,8 +233,8 @@ Download `code_model.zip` from Output → unzip into `Jinie/models/code/` (repla
 TRIAL = False
 BASE = "Qwen/Qwen2.5-Coder-1.5B-Instruct"   # "Qwen/Qwen2.5-Coder-0.5B-Instruct" = 3x faster on CPU, a bit weaker
 EPOCHS = 2
-MAX_HOURS = 8.0          # training stops & saves here; merge + evaluation need ~2 h more (Kaggle limit 12 h)
-EVAL_N = 200
+MAX_HOURS = 4.0          # training stops & saves here; merge + evaluation need ~1 h more
+EVAL_N = 120
 HF_REPO = None           # e.g. "your-username/jinie-code" (private) to back up the model
 WORK = "/kaggle/working"
 if TRIAL:

@@ -1,5 +1,6 @@
 from modules.traceability_manager.manager import build_traceability
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -8,7 +9,7 @@ import uuid
 from modules.compiler import codegen
 from modules.engine.domain import CATALOG, ROOT, products
 from modules.engine.catalog_builder import about_copy
-from modules.engine.models import code_candidate
+from modules.engine.models import PRODUCT_CARD_PROMPT as PRODUCT_CARD_REQUEST, code_candidate
 from modules.utilities.store import folder, write
 
 TEMPLATES = ROOT / "backend/studio/templates"
@@ -97,6 +98,65 @@ is connected; replace the sample catalogue and contact details before publishing
 
 
 # Application assembly: writes configuration, screen behavior, reusable components and project scaffolding from the accepted plan.
+
+def _check_product_card(pid, name):
+    node = shutil.which("node")
+    if not node:
+        raise RuntimeError("Node.js is required for candidate validation")
+    return subprocess.run(
+        [node, str(ROOT / "scripts/validate-product-card.mjs"), str(folder(pid) / "source/model-candidates" / name)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
+    )
+
+
+def _model_product_card(p, pid):
+    """Ask the code model for a ProductCard and check it against the contract. The first attempt is greedy (and
+    pre-generated at startup); failed attempts are retried with sampling, up to JINIE_CODE_ATTEMPTS in total."""
+    attempts = max(1, int(os.getenv("JINIE_CODE_ATTEMPTS", "3")))
+    candidate, checked, history = None, None, []
+    for attempt in range(attempts):
+        candidate = code_candidate(PRODUCT_CARD_REQUEST) if attempt == 0 else code_candidate(PRODUCT_CARD_REQUEST, attempt)
+        if not candidate:
+            return
+        name = "ProductCard.txt" if attempt == 0 else f"ProductCard.attempt{attempt + 1}.txt"
+        write(pid, "model-candidates/" + name, candidate)
+        checked = _check_product_card(pid, name)
+        history.append({"attempt": attempt + 1, "passed": checked.returncode == 0,
+                        "result": (checked.stdout or checked.stderr).strip()[-400:]})
+        if checked.returncode == 0:
+            break
+    write(pid, "model-candidates/attempts.json", json.dumps(history, indent=1))
+    if checked.returncode == 0:
+        write(pid, "model-candidates/ProductCard.validated.jsx", candidate)
+        p["model_warnings"].append(
+            f"Validated code-model candidate (attempt {len(history)} of {attempts}) retained for inspection; "
+            "accepted screen component preserved."
+        )
+        return
+
+    from modules.engine.openai_planner import configuration as openai_config
+    from modules.engine.openai_planner import repair_code_candidate
+
+    # Paid API repair is opt-in (JINIE_OPENAI_REPAIR=1); by default the verified template is kept.
+    if openai_config()["configured"] and os.getenv("JINIE_OPENAI_REPAIR") == "1":
+        repaired = repair_code_candidate(candidate, checked.stderr or checked.stdout)
+        write(pid, "model-candidates/ProductCard_repaired.txt", repaired)
+        checked_rep = _check_product_card(pid, "ProductCard_repaired.txt")
+        write(pid, "model-candidates/repair_validation.json",
+              checked_rep.stdout or json.dumps({"passed": False, "error": checked_rep.stderr[-1000:]}))
+        if checked_rep.returncode == 0:
+            write(pid, "model-candidates/ProductCard.validated.jsx", repaired)
+            p["model_warnings"].append(
+                "Validated repaired candidate retained for inspection; accepted screen component preserved."
+            )
+            p["model_warnings"].append(
+                "Code-model candidate was repaired by the configured API and passed component behavior checks."
+            )
+            return
+    p["model_warnings"].append(
+        f"Code-model candidate failed syntax or behavior checks ({attempts} attempts). Verified base template used."
+    )
+
 def compile_project(p):
     p["renderer_version"] = 2
     pid = p["id"]
@@ -158,85 +218,7 @@ def compile_project(p):
     # A synthesized candidate is kept as an inspectable artifact. It is only substituted
     # for the main product card after export/contract checks and a successful bundle.
     try:
-        candidate = code_candidate(
-            "Generate a React Native ProductCard with product, primary, dark, onOpen, onAdd props. Export default ProductCard."
-        )
-        if candidate:
-            write(pid, "model-candidates/ProductCard.txt", candidate)
-            node = shutil.which("node")
-            if not node:
-                raise RuntimeError("Node.js is required for candidate validation")
-            checked = subprocess.run(
-                [
-                    node,
-                    str(ROOT / "scripts/validate-product-card.mjs"),
-                    str(folder(pid) / "source/model-candidates/ProductCard.txt"),
-                ],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=15,
-            )
-            if checked.returncode == 0:
-                write(pid, "model-candidates/ProductCard.validated.jsx", candidate)
-                p["model_warnings"].append(
-                    "Validated code-model candidate retained for inspection; accepted screen component preserved."
-                )
-            else:
-                from modules.engine.openai_planner import (
-                    configuration as openai_config,
-                )
-                from modules.engine.openai_planner import (
-                    repair_code_candidate,
-                )
-
-                if openai_config()["configured"]:
-                    repaired = repair_code_candidate(
-                        candidate, checked.stderr or checked.stdout
-                    )
-                    write(pid, "model-candidates/ProductCard_repaired.txt", repaired)
-                    checked_rep = subprocess.run(
-                        [
-                            node,
-                            str(ROOT / "scripts/validate-product-card.mjs"),
-                            str(
-                                folder(pid)
-                                / "source/model-candidates/ProductCard_repaired.txt"
-                            ),
-                        ],
-                        capture_output=True,
-                        text=True,
-                        encoding="utf-8",
-                        errors="replace",
-                        timeout=15,
-                    )
-                    write(
-                        pid,
-                        "model-candidates/repair_validation.json",
-                        checked_rep.stdout
-                        or json.dumps(
-                            {"passed": False, "error": checked_rep.stderr[-1000:]}
-                        ),
-                    )
-                    if checked_rep.returncode == 0:
-                        write(
-                            pid, "model-candidates/ProductCard.validated.jsx", repaired
-                        )
-                        p["model_warnings"].append(
-                            "Validated repaired candidate retained for inspection; accepted screen component preserved."
-                        )
-                        p["model_warnings"].append(
-                            "Code-model candidate was repaired by the configured API and passed component behavior checks."
-                        )
-                    else:
-                        p["model_warnings"].append(
-                            "Code-model candidate failed syntax checks. Verified base template used."
-                        )
-                else:
-                    p["model_warnings"].append(
-                        "Code-model candidate failed syntax or behavior checks. Verified base template used."
-                    )
+        _model_product_card(p, pid)
     except Exception as exc:
         p["model_warnings"].append(
             "Code-model inference fallback; base template used: " + type(exc).__name__
@@ -373,4 +355,8 @@ def bundle(p):
         result = run()
     if result.returncode:
         raise RuntimeError("Preview build failed: " + result.stderr[-3500:])
+    # The same build is what gets hosted: make it installable on a phone with the app's name and icon.
+    from modules.compiler.web_app import add_install_support
+    config = json.loads((folder(p["id"]) / "source/src/config.json").read_text(encoding="utf-8"))
+    add_install_support(folder(p["id"]) / preview_name, config)
     p["_pending_preview"] = preview_name

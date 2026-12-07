@@ -1,0 +1,63 @@
+{
+  "checkpoint_status": {
+    "intake": "DeBERTa-v3 (trained checkpoint)",
+    "layout": "Random Forest (trained on RICO real app screens)",
+    "code": "Template fallback (weights missing)",
+    "rag": "LocalComponentRAG (TF-IDF + Cosine Similarity over React Native UI Catalog)"
+  },
+  "checks": {
+    "layout": {
+      "seconds": 8.56,
+      "result": [
+        {
+          "id": "grid",
+          "score": 0.521,
+          "source": "RICO-trained Random Forest"
+        },
+        {
+          "id": "cards",
+          "score": 0.363,
+          "source": "RICO-trained Random Forest"
+        },
+        {
+          "id": "editorial",
+          "score": 0.116,
+          "source": "RICO-trained Random Forest"
+        }
+      ]
+    },
+    "intake": {
+      "seconds": 28.27,
+      "result": {
+        "business": "clothing",
+        "pages": [
+          "home",
+          "products",
+          "detail",
+          "cart",
+          "checkout"
+        ],
+        "page_requirements": {
+          "home": "Display curated seasonal lookbook, editorial banner, and trending new arrivals.",
+          "products": "Browse fashion collections with category chips, size tags, and price sorting.",
+          "detail": "Inspect high-res garment photography, fabric composition, size chart, and fit notes.",
+          "cart": "Manage shopping bag, view item quantities, subtotal, and complimentary packaging.",
+          "checkout": "Enter shipping destination, contact details, and complete COD purchase."
+        },
+        "features": [
+          "catalog",
+          "cart",
+          "checkout"
+        ],
+        "style": "minimal",
+        "source": "DeBERTa-v3",
+        "confidence": 1.0,
+        "warnings": []
+      }
+    },
+    "code": {
+      "seconds": 0.0,
+      "result": null
+    }
+  }
+}

@@ -108,3 +108,77 @@ def test_custom_fields_stay_with_their_screen():
     invoice = [f["label"] for s in configs["custom_invoice"]["sections"] for f in s["fields"]]
     assert warranty == ["Serial number", "Expiry date"]
     assert invoice == ["Invoice number", "Total"]
+
+
+CROCHET = ('Create me an app called "Crochet Haven" where there is crochet for sale, there has to be a crochet flowers page '
+           'where there are flowers only, then a special crochet page, a settings, menu, and a homepage with top selling '
+           'crochet. The app should have a shopping cart option and the crochet flower section should have "rose", '
+           '"sunflower", "lily" crochet options only. For the special crochet add "batman crochet", "superman crochet", '
+           '"pokemon crochet". I need a login page for the application too')
+
+
+def test_filler_words_do_not_become_page_names():
+    assert requested_custom_pages(CROCHET) == ["custom_crochet_flowers", "custom_special_crochet", "custom_login"]
+
+
+def test_named_items_make_collection_and_login_screens():
+    from modules.component_generator.custom_screens import collection_products
+    pages = normalize_pages(["home"], CROCHET)
+    products = collection_products(CROCHET, pages, [], "flowers")
+    assert [(p["name"], p["category"]) for p in products] == [
+        ("Rose", "Crochet Flowers"), ("Sunflower", "Crochet Flowers"), ("Lily", "Crochet Flowers"),
+        ("Batman crochet", "Special Crochet"), ("Superman crochet", "Special Crochet"), ("Pokemon crochet", "Special Crochet")]
+    configs, requirements = {}, {}
+    complete_custom_screens(CROCHET, pages, configs, requirements)
+    assert configs["custom_crochet_flowers"]["interaction"] == "collection"
+    assert configs["custom_crochet_flowers"]["category"] == "Crochet Flowers"
+    assert configs["custom_login"]["interaction"] == "login"
+    assert [f["label"] for f in configs["custom_login"]["sections"][0]["fields"]] == ["Email", "Password"]
+    for page in ("custom_crochet_flowers", "custom_login"):
+        ScreenConfig.model_validate(configs[page])
+
+VARIED = [
+    ('Build a toy store app. I want a kids toys page that sells teddy bears, lego sets and puzzles, plus a board games '
+     'page with "chess", "monopoly" and "scrabble". Add a sign up page and a cart.',
+     {"custom_kids_toys": ["Teddy bears", "Lego sets", "Puzzles"], "custom_board_games": ["Chess", "Monopoly", "Scrabble"]},
+     "custom_sign_up"),
+    ('Make a bakery app called Sweet Crumbs. There should be a cakes page and a cookies page. The cakes page should have '
+     'chocolate cake, red velvet and cheesecake. The cookies page should have oatmeal, choc chip and sugar cookies. Need login too.',
+     {"custom_cakes": ["Chocolate cake", "Red velvet", "Cheesecake"], "custom_cookies": ["Oatmeal", "Choc chip", "Sugar cookies"]},
+     "custom_login"),
+    ('Create a pet shop. Pages: dog food, cat toys, about us, contact. Dog food: "Pedigree", "Royal Canin". '
+     'Cat toys: "feather wand", "laser pointer".',
+     {"custom_dog_food": ["Pedigree", "Royal Canin"], "custom_cat_toys": ["Feather wand", "Laser pointer"]}, None),
+    ('A coffee shop app where customers can order drinks. I want a hot drinks page offering latte, cappuccino and mocha, '
+     'and an iced drinks page offering iced latte and cold brew.',
+     {"custom_hot_drinks": ["Latte", "Cappuccino", "Mocha"], "custom_iced_drinks": ["Iced latte", "Cold brew"]}, None),
+]
+
+
+@pytest.mark.parametrize("prompt,expected,login", VARIED)
+def test_each_collection_screen_gets_only_its_own_items(prompt, expected, login):
+    from modules.component_generator.custom_screens import collection_items
+    pages = normalize_pages(["home"], prompt)
+    for page, items in expected.items():
+        assert page in pages
+        assert collection_items(prompt, page, pages) == items
+    configs, requirements = {}, {}
+    complete_custom_screens(prompt, pages, configs, requirements)
+    assert {"home", "detail", "cart"} <= set(pages)
+    assert all(configs[p]["interaction"] == "collection" for p in expected)
+    if login:
+        assert configs[login]["interaction"] == "login"
+
+
+def test_category_screen_without_items_gets_products_and_booking_is_a_form():
+    from modules.component_generator.custom_screens import collection_products
+    prompt = "Shoe store app with a sneakers page, a formal shoes page and a register page. No settings."
+    pages = normalize_pages(["home"], prompt)
+    products = collection_products(prompt, pages, [], "clothing")
+    assert any(p["category"] == "Sneakers" for p in products)
+    clinic = "Create a clinic app with a doctor information page with fields: doctor name, specialization and contact number, and a booking page."
+    pages = normalize_pages(["home"], clinic)
+    configs, requirements = {}, {}
+    complete_custom_screens(clinic, pages, configs, requirements)
+    assert [f["label"] for f in configs["custom_doctor_information"]["sections"][0]["fields"]] == ["Doctor name", "Specialization", "Contact number"]
+    assert configs["custom_booking"]["interaction"] == "form"

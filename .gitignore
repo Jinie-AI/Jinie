@@ -41,3 +41,6 @@ Jinie-Fixes-Update/
 .ruff_cache/
 __pycache__/
 tmp/
+
+# Old broken local virtualenv
+.venv-broken-old/

@@ -2193,3 +2193,83 @@ html:has(.auth-page-wrapper)::-webkit-scrollbar, body:has(.auth-page-wrapper)::-
 .live-logs .log-error b {
   color: #b2453c;
 }
+.phone-install {
+  padding: 28px;
+  background: #fcf9ff;
+  border: 1px solid #eadff2;
+  border-radius: 14px;
+}
+.phone-install > span {
+  font-size: 8px;
+  letter-spacing: 1.4px;
+  color: #ac8fbf;
+}
+.phone-install h3 {
+  font-size: 19px;
+  margin: 16px 0;
+}
+.phone-install p {
+  font-size: 11px;
+  color: #a18bb0;
+  line-height: 1.8;
+  margin-bottom: 16px;
+}
+.phone-install-result {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  margin: 4px 0 16px;
+  padding: 14px;
+  background: #fff;
+  border: 1px solid #eadff2;
+  border-radius: 12px;
+}
+.phone-install-result img {
+  flex: none;
+  border-radius: 8px;
+}
+.phone-install-link {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  word-break: break-all;
+  margin-bottom: 8px;
+}
+.phone-install-result ol {
+  margin: 0 0 8px;
+  padding-left: 18px;
+  font-size: 11px;
+  line-height: 1.7;
+  color: #6f5c7d;
+}
+.phone-install-result small {
+  font-size: 10px;
+  color: #a18bb0;
+}
+.phone-install-setup {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  background: #fff8ec;
+  border: 1px solid #f2dfb8;
+  border-radius: 10px;
+  font-size: 11px;
+}
+.phone-install-setup p {
+  margin: 6px 0 0;
+  color: #7a6440;
+}
+.phone-install-setup code {
+  background: #fff;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.phone-install-error {
+  margin-top: 12px;
+  color: #b42318 !important;
+  white-space: pre-wrap;
+}
+@media (max-width: 720px) {
+  .phone-install-result {
+    flex-direction: column;
+  }
+}

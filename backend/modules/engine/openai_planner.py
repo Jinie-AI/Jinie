@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from hashlib import sha256
 from typing import Literal
 
@@ -12,7 +13,7 @@ from modules.engine.domain import PRODUCTS, products
 from modules.engine.models import intake_name
 from modules.component_generator.composition import Composition, default_composition, ground_composition
 from modules.component_generator.design_retrieval import retrieve_layout_examples
-from modules.component_generator.custom_screens import InformationSection, complete_custom_screens
+from modules.component_generator.custom_screens import InformationSection, complete_custom_screens, covered_by
 from modules.component_generator.screen_contract import (
     CAPABILITIES,
     BusinessId,
@@ -52,14 +53,16 @@ class ScreenConfig(BaseModel):
     composition: Composition | None = None
     reference_components: list[str] = Field(default_factory=list, max_length=6)
     sections: list[InformationSection] = Field(default_factory=list, max_length=6)
-    interaction: Literal["information", "form"] = "information"
+    # collection: product cards for `category`; login: local email/password sign-in.
+    interaction: Literal["information", "form", "collection", "login"] = "information"
+    category: str = Field(default="", max_length=60)
 
 
 class Plan(BaseModel):
     model_config = ConfigDict(extra="forbid")
     business: BusinessId
     business_label: str = Field(default="", max_length=100)
-    products: list[Product] = Field(default_factory=list, max_length=12)
+    products: list[Product] = Field(default_factory=list, max_length=20)
     pages: list[PageId] = Field(min_length=1, max_length=10)
     page_requirements: list[ScreenRequirement] = Field(
         default_factory=list, max_length=10
@@ -204,7 +207,14 @@ def _plan_requirements(prompt, reference, local_spec, rag_components=None):
                             "Use supported_screen_behaviors for standard screens. For a requested custom read-only information screen, "
                             "use a custom_ prefixed snake_case page ID and supply sections with titles and labelled fields in screen_configs. "
                             "Include every requested field. Leave values empty; never invent patient records or diagnoses. "
-                            "Custom screens support read-only information or local editable forms. Set interaction=form only when "
+                            "Name each custom screen by what it is (custom_crochet_flowers, custom_kids_toys), never by the "
+                            "sentence around it. A custom screen that groups things the shop sells (a product category such as "
+                            "flowers, cakes, gaming laptops, a sale or best sellers screen) uses interaction=collection: set its "
+                            "category to the exact category string of its products (use an empty category to show the whole "
+                            "catalogue), and include every product the customer named for it in products with that category; "
+                            "if none were named, invent 3-4 fitting products. A login, sign-in, sign-up or register screen uses "
+                            "interaction=login (local email and password demo). "
+                            "Other custom screens support read-only information or local editable forms. Set interaction=form only when "
                             "the user explicitly requests entering, editing, submitting or saving fields. Values start empty; "
                             "saved forms stay on the user's device. Remote data integrations are not implemented. "
                             "When the user lists screens, avoid unrequested commerce screens. "
@@ -242,7 +252,8 @@ def _plan_requirements(prompt, reference, local_spec, rag_components=None):
                             "If search is excluded, set show_search false on every screen. "
                             "Keep output concise without omitting requested screens, fields or behaviors. "
                             "Use a summary of at most 60 words, concise testable page requirements, and short product descriptions. "
-                            "Generate 4 illustrative products with PKR prices unless the brief requests more (up to 12). Use ONLY image URLs from "
+                            "Generate 4 illustrative products with PKR prices unless the brief names or needs more (up to 20); "
+                            "every product the customer names must appear. Use ONLY image URLs from "
                             "available_sample_photography for the matching business, or leave image_url empty. "
                             "Do not invent image URLs, genuine ratings, endorsements or factual company claims. "
                             "Use short titles, readable descriptions and purposeful badges; avoid repetitive marketing filler."
@@ -267,11 +278,17 @@ def _plan_requirements(prompt, reference, local_spec, rag_components=None):
         plan = msg.parsed
 
         pages = normalize_pages(plan.pages, prompt)
+        # Rule-detected screens the AI already planned under another name are duplicates.
+        planned = [p for p in plan.pages if p in pages]
+        pages = [p for p in pages if p in planned or not covered_by(p, planned)]
         neg_excluded = excluded_pages(prompt)
         clean_local_warnings = list(local_spec.get("warnings", []))
+        # Keep only gaps the customer actually asked about; the model sometimes lists its whole policy.
+        prompt_words = {w.rstrip("s") for w in re.findall(r"[a-z]+", prompt.casefold()) if len(w) > 3}
         clean_local_warnings += [
             "Needs additional implementation: " + feature
             for feature in plan.unsupported_features
+            if {w.rstrip("s") for w in re.findall(r"[a-z]+", feature.casefold()) if len(w) > 3} & prompt_words
         ]
 
         # Ensure domain-tailored requirements for each surviving page

@@ -32,7 +32,9 @@ def generate(args):
     test = jinie + other
     tok = AutoTokenizer.from_pretrained(args.model)
     tok.padding_side = "left"
-    model = AutoModelForCausalLM.from_pretrained(args.model, torch_dtype=torch.float16, device_map={"": 0} if torch.cuda.is_available() else None).eval()
+    cuda = torch.cuda.is_available()  # CPUs run float32 (no fast float16 kernels)
+    model = AutoModelForCausalLM.from_pretrained(args.model, torch_dtype=torch.float16 if cuda else torch.float32,
+                                                 device_map={"": 0} if cuda else None).eval()
     with open(args.out, "w", encoding="utf-8") as f:
         for start in range(0, len(test), args.batch):
             chunk = test[start:start + args.batch]
@@ -55,7 +57,7 @@ def score(pred_path, checked_path):
     checked = {json.loads(l)["id"]: json.loads(l) for l in Path(checked_path).read_text(encoding="utf-8").splitlines() if l.strip()}
     chrf = CHRF()
     result = {}
-    for group in ("all", "jinie", "the-stack-dedup"):
+    for group in ("all", "jinie", "the-stack-dedup", "github"):
         ids = [i for i, p in preds.items() if group == "all" or p["source"] == group]
         if not ids:
             continue

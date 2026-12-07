@@ -245,6 +245,24 @@ def test_export_preserves_reviewed_components(monkeypatch):
     assert config["screen_configs"] == p["screen_configs"]
 
 
+
+def test_failed_code_candidate_is_retried(monkeypatch):
+    """A card that fails the ProductCard contract is retried; a passing retry is kept as the validated candidate."""
+    from modules.compiler import compiler
+    from modules.utilities import store
+    p = approve(new())
+    good = (compiler.TEMPLATES / "ProductCard.jsx").read_text(encoding="utf-8")
+    bad = "import React from 'react';\nexport default function ProductCard() { return null; }\n"
+    calls = []
+    monkeypatch.setattr(compiler, "code_candidate", lambda prompt, attempt=0: calls.append(attempt) or (good if attempt else bad))
+    compiler.compile_project(p)
+    candidates = store.folder(p["id"]) / "source/model-candidates"
+    assert calls == [0, 1]
+    assert (candidates / "ProductCard.validated.jsx").read_text(encoding="utf-8") == good
+    history = json.loads((candidates / "attempts.json").read_text(encoding="utf-8"))
+    assert [h["passed"] for h in history] == [False, True]
+    assert any("attempt 2 of 3" in w for w in p["model_warnings"])
+
 def _export(name, prompt):
     response = client.post("/api/projects", json={"name": name, "prompt": prompt})
     assert response.status_code == 201, response.text

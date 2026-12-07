@@ -1,7 +1,7 @@
 from modules.srs_generator.requirement_generator import generate_requirements
 from modules.srs_generator.non_functional_requirement_generator import generate_non_functional_requirements
 from modules.srs_generator.technology_stack_identifier import identify_technology_stack
-from modules.deployment_manager.service import deploy_project
+from modules.deployment_manager.service import deploy_project, web_status
 from modules.logger.events import log, now
 from modules.logger.setup import get_logger
 import io
@@ -32,7 +32,8 @@ from modules.component_generator.retrieval import retrieve_for_screens
 from modules.component_generator.images import assign_product_images
 from modules.component_generator.composition import default_composition
 from modules.tester.tester import Tester, requirement_results, test_report_markdown
-from modules.component_generator.custom_screens import complete_custom_screens
+from modules.component_generator.custom_screens import (align_collection_categories, collection_products,
+                                                        complete_custom_screens, has_named_collections)
 from modules.srs_generator.srs_document import build_srs, srs_markdown
 from modules.component_generator.screen_contract import (
     CAPABILITIES,
@@ -124,7 +125,7 @@ def health():
         "status": "ok",
         "models": models.status(),
         "engine": openai_planner.configuration(),
-        "deployment_configured": bool(os.getenv("JINIE_FIREBASE_PROJECT")),
+        "deployment_configured": web_status()["ready"],
         "mode": "local single-user workspace",
     }
 
@@ -188,7 +189,8 @@ def create(req: Create, request: Request = None):
                 canonical, req.reference_text, spec, rag_components=rag_comps
             )
         except openai_planner.PlannerError as exc:
-            raise HTTPException(502, str(exc))
+            # The AI planner is preferred; when it is unavailable the built-in rules still produce a usable plan.
+            spec.setdefault("warnings", []).append(f"AI planner unavailable ({exc}); used the built-in rules instead.")
     timings["planning_ms"] = round((time.perf_counter() - stage_started) * 1000, 2)
     # Planning can introduce screens missed by the classifier; retrieve their references too.
     planned_refs = (
@@ -218,7 +220,20 @@ def create(req: Create, request: Request = None):
         api_plan["rag_components"] = rag_comps
     # Products come from what the brief says the customer sells (cakes, cupcakes, cookies...), not a fixed list.
     if not spec.get("products"):
-        spec["products"] = build_products(req.prompt, spec["business"])
+        # Items the brief names for its own screens ("rose", "sunflower", "lily" on a flowers page) are the catalogue;
+        # keyword guesses would add unrelated stock (real bouquets for a crochet shop).
+        base = [] if has_named_collections(canonical, spec["pages"]) else build_products(req.prompt, spec["business"])
+        spec["products"] = collection_products(canonical, spec["pages"], base, spec["business"])
+    else:
+        # The AI planned the catalogue: keep it, and only fill collection screens it left without products.
+        configs = spec.get("screen_configs") or {}
+        align_collection_categories(spec["pages"], configs, spec["products"])
+        empty = [page for page in spec["pages"] if configs.get(page, {}).get("interaction") == "collection"
+                 and configs[page].get("category")
+                 and not any(p.get("category") == configs[page]["category"] for p in spec["products"])]
+        collection_products(canonical, empty, spec["products"], spec["business"])
+        for page in empty:
+            configs[page]["category"] = page.removeprefix("custom_").replace("_", " ").title()
     stage_started = time.perf_counter()
     imagery = assign_product_images(spec)
     timings["images_ms"] = round((time.perf_counter() - stage_started) * 1000, 2)
@@ -299,6 +314,8 @@ def create(req: Create, request: Request = None):
     if api_plan:
         p["models"]["planner"] = "Jinie Architecture Engine (" + api_plan["model"] + ")"
         p["model_warnings"] += spec["warnings"]
+    else:
+        p["model_warnings"] += [w for w in spec.get("warnings", []) if w.startswith("AI planner unavailable")]
     if rag_comps:
         p["models"]["rag"] = (
             f"Jinie Component Catalog (Indexed {len(rag_comps)} UI components)"
@@ -741,11 +758,13 @@ def preview(pid: str, asset: str):
             ".js": "application/javascript",
             ".html": "text/html",
             ".css": "text/css",
+            ".webmanifest": "application/manifest+json",
+            ".png": "image/png",
         }.get(path.suffix),
         headers={
             "Cache-Control": "no-store",
             "Referrer-Policy": "no-referrer",
-            "Content-Security-Policy": "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:; connect-src 'none'; font-src data:;",
+            "Content-Security-Policy": "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: https:; manifest-src 'self'; connect-src 'none'; font-src data:;",
         },
     )
 
@@ -884,26 +903,25 @@ async def references(file: UploadFile = File(...)):
     return {"name": file.filename, "text": text[:24000], "truncated": len(text) > 24000}
 
 
+@router.get("/deploy/web-status")
+# Whether this backend can publish web apps (Firebase CLI reachable and signed in), with setup guidance if not.
+def deploy_web_status():
+    return web_status()
+
+
 @router.post("/projects/{pid}/deploy")
+# Web app deployment: publishes the current build to its own Firebase Hosting site and returns a link + QR code.
 def deploy(pid: str):
     with store.LOCK:
         p = mutable(pid)
-        project = os.getenv("JINIE_FIREBASE_PROJECT", "")
-        if not re.fullmatch(
-            r"[a-z][a-z0-9-]{4,28}[a-z0-9]", project
-        ) or not shutil.which("firebase"):
-            raise HTTPException(
-                409,
-                "Configure JINIE_FIREBASE_PROJECT, install firebase-tools and run firebase login on the backend machine first.",
-            )
+        status = web_status()
+        if not status["ready"]:
+            raise HTTPException(409, status["setup"])
+        project = status["project"]
         if p["status"] != "ready" or p["build_revision"] != p["revision"]:
             raise HTTPException(409, "Build the current revision before deployment.")
-        p.update(status="deploying")
-        log(
-            p,
-            "deployment",
-            "Deploying browser build to configured Firebase Hosting project.",
-        )
+        p.update(status="deploying", error=None)
+        log(p, "deployment", "Publishing the web app to Firebase Hosting (first time: about 1-2 minutes).")
 
     def work():
         deploy_project(p, pid, project)

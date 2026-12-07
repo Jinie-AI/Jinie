@@ -105,8 +105,9 @@ def train(args):
 
     # fp32 master weights + fp16 autocast: stable on T4 (no bf16) for Qwen.
     model = AutoModelForCausalLM.from_pretrained(args.base, torch_dtype=torch.float32, attn_implementation="sdpa")
-    model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
-    model.enable_input_require_grads()
+    if not args.no_grad_ckpt:  # saves GPU memory; a CPU run with short sequences is faster without it
+        model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+        model.enable_input_require_grads()
     model.config.use_cache = False
     model = get_peft_model(model, LoraConfig(
         r=args.lora_r, lora_alpha=args.lora_r * 2, lora_dropout=.05, bias="none", task_type="CAUSAL_LM",
@@ -126,7 +127,7 @@ def train(args):
             weight_decay=0.0, max_grad_norm=1.0, fp16=torch.cuda.is_available(), logging_steps=10,
             eval_strategy="steps", eval_steps=max(50, steps_per_epoch // 4), save_strategy="steps",
             save_steps=max(50, steps_per_epoch // 8), save_total_limit=2, group_by_length=True,
-            ddp_find_unused_parameters=False, dataloader_num_workers=2,
+            ddp_find_unused_parameters=False, dataloader_num_workers=args.workers,
             remove_unused_columns=False, report_to="none", seed=args.seed),
         train_dataset=train_ds, eval_dataset=val_ds, data_collator=collate(tok.pad_token_id),
         callbacks=[TimeGuard(args.max_hours)])
@@ -182,6 +183,8 @@ def main():
     p.add_argument("--resume-dir")
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--workers", type=int, default=2)
+    p.add_argument("--no-grad-ckpt", action="store_true")
     args = p.parse_args()
     (train if args.mode == "train" else merge)(args)
 

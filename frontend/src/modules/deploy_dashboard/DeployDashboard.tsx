@@ -1,6 +1,7 @@
 import { assetUrl } from "../shared/studioApi";
-import { API, request } from "../shared/studioApi";
+import { API } from "../shared/studioApi";
 import type { StudioContext } from "../shared/useStudioController";
+import PhoneInstall from "./PhoneInstall";
 import StorePublish from "./StorePublish";
 // Deployment dashboard: download the app-specific project, publish the native app to the stores, or host the web build.
 export default function DeployDashboard({
@@ -29,8 +30,8 @@ export default function DeployDashboard({
       <span className="eyebrow">TAKE IT FURTHER</span>
       <h2>A build you can take with you.</h2>
       <p>
-        Download this app's own React Native project, build an installable
-        Android app or publish to the app stores in one click, or host its web build.
+        Put the app on any phone in seconds with a QR code, download its own
+        React Native project, or build a native app for the stores in one click.
       </p>
       <div className="deploy-cards">
         <div>
@@ -49,36 +50,17 @@ export default function DeployDashboard({
             <small>Finish a current build first.</small>
           )}
         </div>
-        <div>
-          <span>02 / FIREBASE HOSTING</span>
-          <h3>Share the browser experience.</h3>
-          <p>
-            Requires Firebase CLI login and JINIE_FIREBASE_PROJECT on the
-            backend. Hosting publishes the web build; it does not install a
-            native app.
-          </p>
-          <button
-            className="secondary"
-            disabled={!current || busy || active}
-            onClick={() =>
-              action(async () =>
-                accept(await request(endpoint("/deploy"), "POST")),
-              )
-            }
-          >
-            Deploy to Firebase ↗
-          </button>
-        </div>
+        <PhoneInstall
+          project={project}
+          current={!!current}
+          busy={busy}
+          active={active}
+          endpoint={endpoint}
+          action={action}
+          accept={accept}
+        />
       </div>
       <StorePublish project={project} current={!!current} endpoint={endpoint} accept={accept} />
-      {project.deployment && (
-        <div className="alert">
-          <a href={project.deployment.url} target="_blank" rel="noreferrer">
-            {project.deployment.url}
-          </a>
-          <span>{project.deployment.time}</span>
-        </div>
-      )}
     </section>
   );
 }

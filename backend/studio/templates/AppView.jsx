@@ -229,9 +229,11 @@ export default function AppView({
       </Text>
     </Pressable>
   );
-  const input = (placeholder, value, change) => (
+  const input = (placeholder, value, change, secure = false) => (
     <TextInput
       accessibilityLabel={placeholder}
+      secureTextEntry={secure}
+      autoCapitalize={secure || /email/i.test(placeholder) ? "none" : "sentences"}
       placeholder={placeholder}
       placeholderTextColor={muted}
       value={value}
@@ -404,7 +406,49 @@ export default function AppView({
                 <View style={{ padding: 18, gap: 16 }}>
                   <Text style={{ color: fg, fontSize: 24, fontWeight: "700" }}>{sc.title || page.replace(/^custom_/, "").replace(/_/g, " ")}</Text>
                   {!!sc.subtitle && <Text style={{ color: muted }}>{sc.subtitle}</Text>}
-                  {(sc.sections || []).map((section, i) => (
+                  {sc.interaction === "collection" && (
+                    <View style={s.grid}>
+                      {config.products.filter((p) => !sc.category || p.category === sc.category).map((p) => (
+                        <View key={p.id} style={{ width: width >= 650 ? "31%" : "47%", minWidth: 130, flexGrow: 0 }}>
+                          <ProductCard
+                            spacious={width >= 650}
+                            showBadge={showBadges}
+                            product={p}
+                            primary={config.primary}
+                            dark={dark}
+                            onOpen={() => openProduct(p)}
+                            onAdd={config.pages.includes("cart") ? () => add(p) : null}
+                          />
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                  {sc.interaction === "login" && (
+                    <View style={{ backgroundColor: dark ? "#211c2d" : "#fff", borderRadius: 14, borderWidth: 1, borderColor: "#88888833", padding: 16, gap: 12 }}>
+                      {customRecords[page]?.signedIn ? (
+                        <>
+                          <Text style={{ color: fg, fontSize: 16, fontWeight: "700" }}>Signed in as {customRecords[page].email}</Text>
+                          {button("Sign out", () => setCustomRecords((previous) => ({ ...previous, [page]: {} })), true)}
+                        </>
+                      ) : (
+                        <>
+                          {input("Email", customDrafts[page]?.email ?? "", (value) => setCustomDrafts((previous) => ({ ...previous, [page]: { ...previous[page], email: value } })))}
+                          {input("Password", customDrafts[page]?.password ?? "", (value) => setCustomDrafts((previous) => ({ ...previous, [page]: { ...previous[page], password: value } })), true)}
+                          {button("Sign in", () => {
+                            const email = (customDrafts[page]?.email || "").trim();
+                            const password = customDrafts[page]?.password || "";
+                            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setMessage("Enter a valid email address."); return; }
+                            if (password.length < 6) { setMessage("Password must be at least 6 characters."); return; }
+                            setCustomRecords((previous) => ({ ...previous, [page]: { signedIn: true, email } }));
+                            setCustomDrafts((previous) => ({ ...previous, [page]: {} }));
+                            setMessage("Signed in on this device. No account server is connected.");
+                          })}
+                          <Text style={{ color: muted, fontSize: 11 }}>Demo sign-in stored on this device only.</Text>
+                        </>
+                      )}
+                    </View>
+                  )}
+                  {sc.interaction !== "collection" && sc.interaction !== "login" && (sc.sections || []).map((section, i) => (
                     <View key={i} style={{ backgroundColor: dark ? "#211c2d" : "#fff", borderRadius: 14, borderWidth: 1, borderColor: "#88888833", padding: 16, gap: 12 }}>
                       <Text style={{ color: fg, fontSize: 18, fontWeight: "700" }}>{section.title}</Text>
                       <View style={{ flexDirection: sc.layout === "grid" ? "row" : "column", flexWrap: "wrap", gap: 12 }}>
@@ -937,13 +981,15 @@ export default function AppView({
                       { color: muted, marginTop: -4, marginBottom: 10 },
                     ]}
                   >
-                    {sc.subtitle ||
-                      (count > 0
-                        ? count +
-                          " item" +
-                          (count === 1 ? "" : "s") +
-                          " selected"
-                        : "Your bag is empty. Discover something you love.")}
+                    {/* The empty state must always be visible, even when the screen has a planned subtitle. */}
+                    {count > 0
+                      ? (sc.subtitle ? sc.subtitle + " · " : "") +
+                        count +
+                        " item" +
+                        (count === 1 ? "" : "s") +
+                        " selected"
+                      : (sc.subtitle ? sc.subtitle + " " : "") +
+                        "Your bag is empty. Discover something you love."}
                   </Text>
                   {count === 0 && config.pages.includes("products") && (
                     <Pressable
@@ -1143,7 +1189,8 @@ export default function AppView({
                       { color: muted, marginTop: -4, marginBottom: 10 },
                     ]}
                   >
-                    {sc.subtitle || "Cash on Delivery (COD) · Local order demo"}
+                    {/* The demo-payment notice stays visible alongside any planned subtitle. */}
+                    {(sc.subtitle ? sc.subtitle + " · " : "") + "Cash on Delivery (COD) · Local order demo"}
                   </Text>
                   {order && (
                     <View style={s.notice}>
