@@ -133,13 +133,11 @@ frontend/
   dist/                     Built website
 models/                     Local inference checkpoints
 training/
-  data/                     Training datasets and audit metadata
+  data/                     Seed datasets (intake, layouts, code catalogue, labels)
   kaggle/intake/             DeBERTa-v3 intake training (Kaggle GPU)
   kaggle/layout/             RICO Random Forest layout training
   kaggle/code/               Qwen2.5-Coder LoRA training, merge and evaluation
   local/                     Local CPU pipeline for the code model (collect, build, train)
-  01_DistilBERT.ipynb, 02_RandomForest.ipynb, 03_CodeT5.ipynb, train_*.py
-                             Earlier-generation training entry points (superseded)
 scripts/                    Build, validation and maintenance tools
 tests/                      Regression tests
 runtime/                    Saved projects and generated builds
