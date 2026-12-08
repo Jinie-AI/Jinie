@@ -1,7 +1,9 @@
 """Optional local checkpoints. Never download weights during an API request."""
 
 import json
+import os
 from functools import lru_cache
+from pathlib import Path
 from threading import RLock
 
 from modules.engine.domain import FEATURES, PAGES, ROOT, extract
@@ -9,7 +11,8 @@ from modules.utilities.performance import memoized
 
 MODEL_DIR = ROOT / "models"
 INTAKE_DIR = MODEL_DIR / "intake"
-CODE_DIR = MODEL_DIR / "code"
+# The code checkpoint is ~1 GB; JINIE_CODE_DIR lets it live on another drive (default: models/code).
+CODE_DIR = Path(os.environ["JINIE_CODE_DIR"]) if os.getenv("JINIE_CODE_DIR") else MODEL_DIR / "code"
 LAYOUT_PATH = MODEL_DIR / "layout.joblib"
 INTAKE_LOCK = RLock()
 CODE_LOCK = RLock()
@@ -246,7 +249,8 @@ def _extract_code(text):
 
 @memoized(maxsize=8, ttl=86400)
 # Code model candidate: proposes component code for validation; the compiler preserves the accepted working component.
-def code_candidate(description):
+def code_candidate(description, attempt=0):
+    """attempt 0 decodes greedily (cached by warmup); retries sample with a fixed seed per attempt."""
     if not has_weights(CODE_DIR):
         return None
     import os
@@ -262,8 +266,12 @@ def code_candidate(description):
                 {"role": "user", "content": description}]
             prompt = tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
             encoded = tok(prompt, return_tensors="pt").to(model.device)
-            output = model.generate(**encoded, max_new_tokens=1024, do_sample=False, repetition_penalty=1.05,
-                                    max_time=max_seconds, pad_token_id=tok.pad_token_id)
+            decoding = {"do_sample": False}
+            if attempt:
+                torch.manual_seed(attempt)
+                decoding = {"do_sample": True, "temperature": 0.7, "top_p": 0.95}
+            output = model.generate(**encoded, max_new_tokens=1024, repetition_penalty=1.05,
+                                    max_time=max_seconds, pad_token_id=tok.pad_token_id, **decoding)
             return _extract_code(tok.decode(output[0, encoded["input_ids"].shape[1]:], skip_special_tokens=True))
         output = model.generate(
             **tok(description, return_tensors="pt", truncation=True, max_length=256),

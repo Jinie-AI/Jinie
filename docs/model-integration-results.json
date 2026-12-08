@@ -1,0 +1,63 @@
+{
+  "checkpoint_status": {
+    "intake": "DeBERTa-v3 (trained checkpoint)",
+    "layout": "Random Forest (trained on RICO real app screens)",
+    "code": "Qwen2.5-Coder fine-tuned (LoRA) + validation",
+    "rag": "LocalComponentRAG (TF-IDF + Cosine Similarity over React Native UI Catalog)"
+  },
+  "checks": {
+    "layout": {
+      "seconds": 2.86,
+      "result": [
+        {
+          "id": "grid",
+          "score": 0.521,
+          "source": "RICO-trained Random Forest"
+        },
+        {
+          "id": "cards",
+          "score": 0.363,
+          "source": "RICO-trained Random Forest"
+        },
+        {
+          "id": "editorial",
+          "score": 0.116,
+          "source": "RICO-trained Random Forest"
+        }
+      ]
+    },
+    "intake": {
+      "seconds": 9.34,
+      "result": {
+        "business": "clothing",
+        "pages": [
+          "home",
+          "products",
+          "detail",
+          "cart",
+          "checkout"
+        ],
+        "page_requirements": {
+          "home": "Display curated seasonal lookbook, editorial banner, and trending new arrivals.",
+          "products": "Browse fashion collections with category chips, size tags, and price sorting.",
+          "detail": "Inspect high-res garment photography, fabric composition, size chart, and fit notes.",
+          "cart": "Manage shopping bag, view item quantities, subtotal, and complimentary packaging.",
+          "checkout": "Enter shipping destination, contact details, and complete COD purchase."
+        },
+        "features": [
+          "catalog",
+          "cart",
+          "checkout"
+        ],
+        "style": "minimal",
+        "source": "DeBERTa-v3",
+        "confidence": 1.0,
+        "warnings": []
+      }
+    },
+    "code": {
+      "seconds": 34.55,
+      "result": "import React from \"react\";\nimport { View, Text, TouchableOpacity, StyleSheet } from \"react-native\";\nconst ProductCard = ({ product, primary, dark, onOpen, onAdd }) => {\n  return <View style={{ padding: 16, backgroundColor: dark ? \"#000\" : \"#fff\", borderRadius: 14 }}>\n      <TouchableOpacity onPress={onOpen} style={{ flex: 1, alignItems: \"center\", justifyContent: \"center\" }}>\n        <Text style={{ fontSize: 20, fontWeight: \"700\", color: primary }}>{\"${product.price}\"}</Text>\n      </TouchableOpacity>\n      <TouchableOpacity onPress={onAdd} style={{ flex: 1, alignItems: \"center\", justifyContent: \"center\" }}>\n        <Text style={{ fontSize: 18, color: \"white\", textAlign: \"center\" }}>+</Text>\n      </TouchableOpacity>\n    </View>;\n};\nexport default ProductCard;"
+    }
+  }
+}

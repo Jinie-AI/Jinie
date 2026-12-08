@@ -11,5 +11,5 @@ for name,call in [('layout',lambda:models.recommend('clothing','products','minim
   value=call()
   result['checks'][name]={'seconds':round(time.monotonic()-start,2),'result':value}
  except Exception as exc:result['checks'][name]={'error':str(exc),'type':type(exc).__name__}
-out=root/'docs/model-integration-results.json';out.write_text(json.dumps(result,indent=2,ensure_ascii=False))
+out=root/'docs/model-integration-results.json';out.parent.mkdir(exist_ok=True);out.write_text(json.dumps(result,indent=2,ensure_ascii=False))
 print(json.dumps(result,indent=2,ensure_ascii=False))

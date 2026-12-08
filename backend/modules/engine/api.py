@@ -1,7 +1,7 @@
 from modules.srs_generator.requirement_generator import generate_requirements
 from modules.srs_generator.non_functional_requirement_generator import generate_non_functional_requirements
 from modules.srs_generator.technology_stack_identifier import identify_technology_stack
-from modules.deployment_manager.service import deploy_project
+from modules.deployment_manager.service import deploy_project, web_status
 from modules.logger.events import log, now
 from modules.logger.setup import get_logger
 import io
@@ -124,7 +124,7 @@ def health():
         "status": "ok",
         "models": models.status(),
         "engine": openai_planner.configuration(),
-        "deployment_configured": bool(os.getenv("JINIE_FIREBASE_PROJECT")),
+        "deployment_configured": web_status()["ready"],
         "mode": "local single-user workspace",
     }
 
@@ -741,11 +741,13 @@ def preview(pid: str, asset: str):
             ".js": "application/javascript",
             ".html": "text/html",
             ".css": "text/css",
+            ".webmanifest": "application/manifest+json",
+            ".png": "image/png",
         }.get(path.suffix),
         headers={
             "Cache-Control": "no-store",
             "Referrer-Policy": "no-referrer",
-            "Content-Security-Policy": "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:; connect-src 'none'; font-src data:;",
+            "Content-Security-Policy": "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: https:; manifest-src 'self'; connect-src 'none'; font-src data:;",
         },
     )
 
@@ -884,26 +886,25 @@ async def references(file: UploadFile = File(...)):
     return {"name": file.filename, "text": text[:24000], "truncated": len(text) > 24000}
 
 
+@router.get("/deploy/web-status")
+# Whether this backend can publish web apps (Firebase CLI reachable and signed in), with setup guidance if not.
+def deploy_web_status():
+    return web_status()
+
+
 @router.post("/projects/{pid}/deploy")
+# Web app deployment: publishes the current build to its own Firebase Hosting site and returns a link + QR code.
 def deploy(pid: str):
     with store.LOCK:
         p = mutable(pid)
-        project = os.getenv("JINIE_FIREBASE_PROJECT", "")
-        if not re.fullmatch(
-            r"[a-z][a-z0-9-]{4,28}[a-z0-9]", project
-        ) or not shutil.which("firebase"):
-            raise HTTPException(
-                409,
-                "Configure JINIE_FIREBASE_PROJECT, install firebase-tools and run firebase login on the backend machine first.",
-            )
+        status = web_status()
+        if not status["ready"]:
+            raise HTTPException(409, status["setup"])
+        project = status["project"]
         if p["status"] != "ready" or p["build_revision"] != p["revision"]:
             raise HTTPException(409, "Build the current revision before deployment.")
-        p.update(status="deploying")
-        log(
-            p,
-            "deployment",
-            "Deploying browser build to configured Firebase Hosting project.",
-        )
+        p.update(status="deploying", error=None)
+        log(p, "deployment", "Publishing the web app to Firebase Hosting (first time: about 1-2 minutes).")
 
     def work():
         deploy_project(p, pid, project)
