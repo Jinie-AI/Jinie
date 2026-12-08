@@ -95,11 +95,13 @@ def requested_custom_pages(prompt):
         ):
             label = match.group("label").strip()
             # Keep only the words after prompt-control phrases.
+            # Also drop filler that introduces a screen ("there has to be a ...", "then a ...", "should have a ...").
             label = re.split(
-                r"\b(?:with|add|include|including|want|need|create|show|provide|for|give me)\b",
+                r"\b(?:with|add|include|including|want|need|needs|create|show|provide|for|give me|be|then|also|"
+                r"there|here|is|are|has|have|should|must|plus|make|build|i|we|it|its|too)\b",
                 label,
             )[-1].strip()
-            label = re.sub(r"^(?:me\s+)?(?:a|an|the|another)\s+", "", label).strip()
+            label = re.sub(r"^(?:me\s+)?(?:(?:a|an|the|another|one|separate|dedicated)\s+)+", "", label).strip()
             if not label or label in {"a", "an", "the", "me"} or set(label.split()) <= _GENERIC_SCREEN_WORDS:
                 continue
             if any(re.fullmatch(aliases, label) for aliases in PAGE_ALIASES.values()):
@@ -107,6 +109,26 @@ def requested_custom_pages(prompt):
             slug = _custom_page_slug(label)
             if slug and slug not in found:
                 found.append(slug)
+    # List form: "Pages: dog food, cat toys, about us and contact."
+    for match in re.finditer(r"\b(?:pages?|screens?|tabs?|sections?)\s*(?::|\s-|include|including)\s*([^.;\n]+)", text):
+        for item in re.split(r",|\band\b|/", match.group(1)):
+            label = re.sub(r"^(?:a|an|the)\s+", "", item.strip(" '\"")).strip()
+            if not label or len(label.split()) > 4 or set(label.split()) <= _GENERIC_SCREEN_WORDS:
+                continue
+            if any(re.fullmatch(aliases, label) for aliases in PAGE_ALIASES.values()):
+                continue
+            slug = _custom_page_slug(label)
+            if slug and slug not in found:
+                found.append(slug)
+    # Sign-in mentioned without the word "page": "need login too", "users can sign up".
+    if not any(re.search(r"(?:^|_)(?:log_?in|sign_?in|sign_?up|register|registration)(?:_|$)", s.removeprefix("custom_"))
+               for s in found):
+        login = re.search(r"\b(log ?in|sign ?in|sign ?up|register|registration)\b", text)
+        negated = re.search(r"\b(?:no|without|don'?t need|do not need|not need|skip)\s+(?:a\s+|any\s+)?"
+                            r"(?:log ?in|sign ?in|sign ?up|register|registration|account)", text)
+        if login and not negated:
+            found.append("custom_sign_up" if login.group(1).replace(" ", "") in ("signup", "register", "registration")
+                         else "custom_login")
     return found
 
 

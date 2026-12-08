@@ -122,7 +122,7 @@ def test_api_custom_screen_survives_with_requested_fields(monkeypatch):
 
 
 def test_api_plan_grounding_and_provenance(monkeypatch):
-    plan = make_plan(unsupported_features=["Online payments"])
+    plan = make_plan(unsupported_features=["Online payments", "Push delivery"])
     client = mock_response(monkeypatch, plan)
     refs = [
         {
@@ -144,12 +144,14 @@ def test_api_plan_grounding_and_provenance(monkeypatch):
         ],
     }
     spec, meta = planner.plan_requirements(
-        "clothing store", "reference", local, rag_components=refs
+        "clothing store with online payments", "reference", local, rag_components=refs
     )
+    # Gaps the customer never asked about are not reported.
+    assert not any("Push delivery" in warning for warning in spec["warnings"])
     assert set(spec["pages"]) == {"products", "detail", "checkout", "cart"}
     assert meta["local_prediction"]["business"] == "beauty"
     assert meta["provider"] == planner.configuration()["provider"]
-    assert meta["unsupported_features"] == ["Online payments"]
+    assert meta["unsupported_features"] == ["Online payments", "Push delivery"]
     assert any("Online payments" in warning for warning in spec["warnings"])
     kwargs = client.beta.chat.completions.parse.call_args.kwargs
     assert kwargs["store"] is False and kwargs["response_format"] is planner.Plan
@@ -290,13 +292,11 @@ def test_route_passes_both_models_and_retrieval(monkeypatch):
     assert fn.call_args.args[2]["source"] == "DistilBERT"
     assert fn.call_args.args[2]["layout_recommendations"] == recommendation
     assert fn.call_args.kwargs["rag_components"]
+    # An unavailable AI planner falls back to the built-in rules instead of failing the request.
     fn.side_effect = planner.PlannerError("Planning unavailable")
-    assert (
-        client.post(
-            "/api/projects", json={"prompt": "Make a clothing shop"}
-        ).status_code
-        == 502
-    )
+    fallback = client.post("/api/projects", json={"prompt": "Make a clothing shop"})
+    assert fallback.status_code == 201
+    assert any("AI planner unavailable" in w for w in fallback.json()["model_warnings"])
 
 
 def test_custom_catalog_and_references_reach_export(monkeypatch, tmp_path):
@@ -417,3 +417,26 @@ def test_api_composition_survives_planning(monkeypatch):
     assert [b["kind"] for b in saved["blocks"]] == ["search", "hero", "collection"]
     assert saved["blocks"][0]["reference_component"] == "SearchBar"
     assert saved["blocks"][2]["layout"] == "editorial"
+
+
+def test_ai_collection_screens_win_over_rules(monkeypatch):
+    """The AI planner's screen types, categories and products are kept; the rules only fill gaps."""
+    prompt = ('Create an app called "Crochet Haven" selling crochet. There has to be a crochet flowers page and a '
+              'special crochet page. Flowers: "rose", "lily". Specials: "batman crochet". I need a login page too.')
+    products = [planner.Product(name=n, price=1500, description=n + " crochet.", category=c, icon="*")
+                for n, c in [("Crochet rose", "Flowers"), ("Crochet lily", "Flowers"), ("Batman crochet", "Specials")]]
+    plan = make_plan(
+        business="flowers", pages=["home", "custom_flowers", "custom_specials", "custom_login", "cart"], products=products,
+        screen_configs=[
+            {"page": "custom_flowers", "title": "Crochet Flowers", "interaction": "collection", "category": "Flowers"},
+            {"page": "custom_specials", "title": "Special Crochet", "interaction": "collection", "category": "Specials"},
+            {"page": "custom_login", "title": "Login", "interaction": "login"},
+        ])
+    mock_response(monkeypatch, plan)
+    spec, _ = planner.plan_requirements(prompt, "", BASE)
+    # Rule-detected duplicates (custom_crochet_flowers, custom_special_crochet) are dropped.
+    assert [p for p in spec["pages"] if p.startswith("custom_")] == ["custom_flowers", "custom_specials", "custom_login"]
+    configs = spec["screen_configs"]
+    assert (configs["custom_flowers"]["interaction"], configs["custom_flowers"]["category"]) == ("collection", "Flowers")
+    assert configs["custom_login"]["interaction"] == "login"
+    assert [p["name"] for p in spec["products"]] == ["Crochet rose", "Crochet lily", "Batman crochet"]

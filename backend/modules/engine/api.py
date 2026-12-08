@@ -32,7 +32,8 @@ from modules.component_generator.retrieval import retrieve_for_screens
 from modules.component_generator.images import assign_product_images
 from modules.component_generator.composition import default_composition
 from modules.tester.tester import Tester, requirement_results, test_report_markdown
-from modules.component_generator.custom_screens import complete_custom_screens
+from modules.component_generator.custom_screens import (align_collection_categories, collection_products,
+                                                        complete_custom_screens, has_named_collections)
 from modules.srs_generator.srs_document import build_srs, srs_markdown
 from modules.component_generator.screen_contract import (
     CAPABILITIES,
@@ -188,7 +189,8 @@ def create(req: Create, request: Request = None):
                 canonical, req.reference_text, spec, rag_components=rag_comps
             )
         except openai_planner.PlannerError as exc:
-            raise HTTPException(502, str(exc))
+            # The AI planner is preferred; when it is unavailable the built-in rules still produce a usable plan.
+            spec.setdefault("warnings", []).append(f"AI planner unavailable ({exc}); used the built-in rules instead.")
     timings["planning_ms"] = round((time.perf_counter() - stage_started) * 1000, 2)
     # Planning can introduce screens missed by the classifier; retrieve their references too.
     planned_refs = (
@@ -218,7 +220,20 @@ def create(req: Create, request: Request = None):
         api_plan["rag_components"] = rag_comps
     # Products come from what the brief says the customer sells (cakes, cupcakes, cookies...), not a fixed list.
     if not spec.get("products"):
-        spec["products"] = build_products(req.prompt, spec["business"])
+        # Items the brief names for its own screens ("rose", "sunflower", "lily" on a flowers page) are the catalogue;
+        # keyword guesses would add unrelated stock (real bouquets for a crochet shop).
+        base = [] if has_named_collections(canonical, spec["pages"]) else build_products(req.prompt, spec["business"])
+        spec["products"] = collection_products(canonical, spec["pages"], base, spec["business"])
+    else:
+        # The AI planned the catalogue: keep it, and only fill collection screens it left without products.
+        configs = spec.get("screen_configs") or {}
+        align_collection_categories(spec["pages"], configs, spec["products"])
+        empty = [page for page in spec["pages"] if configs.get(page, {}).get("interaction") == "collection"
+                 and configs[page].get("category")
+                 and not any(p.get("category") == configs[page]["category"] for p in spec["products"])]
+        collection_products(canonical, empty, spec["products"], spec["business"])
+        for page in empty:
+            configs[page]["category"] = page.removeprefix("custom_").replace("_", " ").title()
     stage_started = time.perf_counter()
     imagery = assign_product_images(spec)
     timings["images_ms"] = round((time.perf_counter() - stage_started) * 1000, 2)
@@ -299,6 +314,8 @@ def create(req: Create, request: Request = None):
     if api_plan:
         p["models"]["planner"] = "Jinie Architecture Engine (" + api_plan["model"] + ")"
         p["model_warnings"] += spec["warnings"]
+    else:
+        p["model_warnings"] += [w for w in spec.get("warnings", []) if w.startswith("AI planner unavailable")]
     if rag_comps:
         p["models"]["rag"] = (
             f"Jinie Component Catalog (Indexed {len(rag_comps)} UI components)"
