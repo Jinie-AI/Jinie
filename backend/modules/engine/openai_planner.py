@@ -116,10 +116,18 @@ def repair_code_candidate(raw_code: str, error_info: str) -> str:
                             "The code must export default function ProductCard({product,primary,dark,onOpen,onAdd,horizontal=false,showBadge=true}). "
                             "It must use React Native components: View, Text, Pressable, Image, StyleSheet. "
                             "It must handle product props: product.name, product.price, product.image_url, product.icon, product.category, product.badge, product.rating. "
-                            "Render product.image_url with Image when present and an icon fallback when it fails. "
-                            "Hide the add button entirely when onAdd is null; hide promotional badges when showBadge is false. "
-                            "Preserve polished card spacing, rounded corners, legible prices and dark mode styling. "
-                            'Ensure buttons have accessibilityRole="button", accessibilityLabel, and functional onPress callbacks (onOpen, onAdd). '
+                            "Render product.image_url with <Image source={{uri: product.image_url}}> when present; otherwise show "
+                            "product.icon as <Text>. Only product.name and product.price are always present: guard every other "
+                            "field (never call methods on optional fields such as salePrice). "
+                            "Show the product name and the price as text, e.g. 'Rs. ' + product.price.toLocaleString(). "
+                            "Show product.badge as text only when showBadge is true and the badge exists. "
+                            "Exact contract, checked automatically: the open button is "
+                            '<Pressable accessibilityRole="button" accessibilityLabel={"View " + product.name} onPress={onOpen}>; '
+                            "the add button is rendered only when onAdd is truthy and is "
+                            '<Pressable accessibilityRole="button" accessibilityLabel={"Add " + product.name + " to bag"} onPress={onAdd}>. '
+                            "Only import from 'react' and 'react-native'. "
+                            "Preserve polished card spacing, rounded corners, legible prices and dark mode styling (dark is a boolean). "
+                            "Keep the original component's look where it is correct; change only what the contract needs. "
                             "Return ONLY runnable JSX code. No markdown fences, no explanatory text."
                         ),
                     },

@@ -15,6 +15,15 @@ def fast_builds(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_code_model_inference(monkeypatch):
+    # The real code model takes minutes on CPU and a failed card would call the paid repair API; tests that
+    # exercise the code-model path replace code_candidate themselves.
+    from modules.compiler import compiler
+    monkeypatch.setenv("JINIE_OPENAI_REPAIR", "0")
+    monkeypatch.setattr(compiler, "code_candidate", lambda *_args, **_kw: None)
+
+
+@pytest.fixture(autouse=True)
 def offline_images(monkeypatch):
     # Product-photo search (Openverse) is a network call; tests exercise it with a fake search instead.
     monkeypatch.setenv("JINIE_IMAGE_SEARCH", "0")

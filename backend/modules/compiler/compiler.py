@@ -109,22 +109,31 @@ def _check_product_card(pid, name):
     )
 
 
+MODEL_CARD = "ModelProductCard"
+
+
 def _model_product_card(p, pid):
     """Ask the code model for a ProductCard and check it against the contract. The first attempt is greedy (and
-    pre-generated at startup); failed attempts are retried with sampling, up to JINIE_CODE_ATTEMPTS in total."""
+    pre-generated at startup); failed attempts are retried with sampling, up to JINIE_CODE_ATTEMPTS in total.
+    If every attempt fails and an OpenAI key is configured, the last attempt is repaired by the API and checked
+    again (set JINIE_OPENAI_REPAIR=0 to turn this off). Returns (source, provenance) for a validated card, else None."""
     attempts = max(1, int(os.getenv("JINIE_CODE_ATTEMPTS", "3")))
     candidate, checked, history = None, None, []
+    best = None  # the attempt to repair: one that compiles beats one with a syntax error
     for attempt in range(attempts):
         candidate = code_candidate(PRODUCT_CARD_REQUEST) if attempt == 0 else code_candidate(PRODUCT_CARD_REQUEST, attempt)
         if not candidate:
-            return
+            return None
         name = "ProductCard.txt" if attempt == 0 else f"ProductCard.attempt{attempt + 1}.txt"
         write(pid, "model-candidates/" + name, candidate)
         checked = _check_product_card(pid, name)
-        history.append({"attempt": attempt + 1, "passed": checked.returncode == 0,
-                        "result": (checked.stdout or checked.stderr).strip()[-400:]})
+        result = (checked.stdout or checked.stderr).strip()
+        history.append({"attempt": attempt + 1, "passed": checked.returncode == 0, "result": result[-400:]})
         if checked.returncode == 0:
             break
+        compiles = "Transform failed" not in result
+        if best is None or (compiles and not best[2]):
+            best = (candidate, result, compiles)
     write(pid, "model-candidates/attempts.json", json.dumps(history, indent=1))
     if checked.returncode == 0:
         write(pid, "model-candidates/ProductCard.validated.jsx", candidate)
@@ -132,30 +141,37 @@ def _model_product_card(p, pid):
             f"Validated code-model candidate (attempt {len(history)} of {attempts}) retained for inspection; "
             "accepted screen component preserved."
         )
-        return
+        return candidate, f"Code model (Qwen2.5-Coder LoRA, attempt {len(history)} of {attempts})"
 
     from modules.engine.openai_planner import configuration as openai_config
     from modules.engine.openai_planner import repair_code_candidate
 
-    # Paid API repair is opt-in (JINIE_OPENAI_REPAIR=1); by default the verified template is kept.
-    if openai_config()["configured"] and os.getenv("JINIE_OPENAI_REPAIR") == "1":
-        repaired = repair_code_candidate(candidate, checked.stderr or checked.stdout)
-        write(pid, "model-candidates/ProductCard_repaired.txt", repaired)
-        checked_rep = _check_product_card(pid, "ProductCard_repaired.txt")
-        write(pid, "model-candidates/repair_validation.json",
-              checked_rep.stdout or json.dumps({"passed": False, "error": checked_rep.stderr[-1000:]}))
-        if checked_rep.returncode == 0:
-            write(pid, "model-candidates/ProductCard.validated.jsx", repaired)
-            p["model_warnings"].append(
-                "Validated repaired candidate retained for inspection; accepted screen component preserved."
-            )
-            p["model_warnings"].append(
-                "Code-model candidate was repaired by the configured API and passed component behavior checks."
-            )
-            return
+    if openai_config()["configured"] and os.getenv("JINIE_OPENAI_REPAIR", "1") != "0":
+        # Repair the most promising attempt; a second round sees the error the first repair produced.
+        source, error = best[0], best[1]
+        rounds = max(1, int(os.getenv("JINIE_REPAIR_ROUNDS", "2")))
+        for round_no in range(1, rounds + 1):
+            repaired = repair_code_candidate(source, error)
+            name = "ProductCard_repaired.txt" if round_no == 1 else f"ProductCard_repaired{round_no}.txt"
+            write(pid, "model-candidates/" + name, repaired)
+            checked_rep = _check_product_card(pid, name)
+            error = (checked_rep.stdout or checked_rep.stderr).strip()
+            write(pid, "model-candidates/repair_validation.json",
+                  json.dumps({"round": round_no, "passed": checked_rep.returncode == 0, "result": error[-1000:]}))
+            if checked_rep.returncode == 0:
+                write(pid, "model-candidates/ProductCard.validated.jsx", repaired)
+                p["model_warnings"].append(
+                    "Validated repaired candidate retained for inspection; accepted screen component preserved."
+                )
+                p["model_warnings"].append(
+                    "Code-model candidate was repaired by the configured API and passed component behavior checks."
+                )
+                return repaired, "Code model (Qwen2.5-Coder LoRA) + AI repair (gpt-4o-mini)"
+            source = repaired
     p["model_warnings"].append(
         f"Code-model candidate failed syntax or behavior checks ({attempts} attempts). Verified base template used."
     )
+    return None
 
 def compile_project(p):
     p["renderer_version"] = 2
@@ -217,25 +233,42 @@ def compile_project(p):
         )
     # A synthesized candidate is kept as an inspectable artifact. It is only substituted
     # for the main product card after export/contract checks and a successful bundle.
+    # Each build reports its own code-model outcome; drop the previous build's notes.
+    p["model_warnings"] = [w for w in p.get("model_warnings", [])
+                           if not any(k in w for k in ("ode-model", "repaired candidate", "model card"))]
     try:
-        _model_product_card(p, pid)
+        model_card = _model_product_card(p, pid)
     except Exception as exc:
+        model_card = None
         p["model_warnings"].append(
             "Code-model inference fallback; base template used: " + type(exc).__name__
         )
+    # A validated model card is shown in the Components tab next to the reviewed card; the app keeps the
+    # card the customer approved in review.
+    gallery_names = list(CATALOG)
+    if model_card:
+        (gallery / f"{MODEL_CARD}.jsx").write_text(model_card[0], encoding="utf-8")
+        gallery_names.append(MODEL_CARD)
+        components.insert(1, {
+            "id": f"CMP-{len(CATALOG) + 1:03}",
+            "name": MODEL_CARD,
+            "file": f"gallery/{MODEL_CARD}.jsx",
+            "source": model_card[1] + " (validated; preview only)",
+            "used": False,
+        })
     write(
         pid,
         "index.js",
         "import {registerRootComponent} from 'expo';\nimport App from './App';\nregisterRootComponent(App);\n",
     )
     gallery_imports = "\n".join(
-        f"import {name} from '../gallery/{name}';" for name in CATALOG
+        f"import {name} from '../gallery/{name}';" for name in gallery_names
     )
     gallery = (
         "import React,{useState} from 'react';\nimport {createRoot} from 'react-dom/client';\nimport {View,Text} from 'react-native';\nimport App from './App';\nimport config from './src/config.json';\n"
         + gallery_imports
         + "\nconst components={"
-        + ",".join(CATALOG)
+        + ",".join(gallery_names)
         + "};\nfunction Gallery(){const [value,setValue]=useState('');const [quantity,setQuantity]=useState(1);const [message,setMessage]=useState('');const C=components[new URLSearchParams(location.search).get('component')];return C?<View style={{padding:24,gap:24,backgroundColor:'#fff',minHeight:'100%'}}><Text style={{fontSize:12,color:'#888'}}>ISOLATED COMPONENT PREVIEW</Text><C product={config.products[0]} primary={config.primary} value={C===QuantityControl?quantity:value} onChange={setQuantity} onChangeText={setValue} quantity={quantity} onIncrease={()=>setQuantity(q=>q+1)} onDecrease={()=>setQuantity(q=>Math.max(0,q-1))} onOpen={()=>setMessage('Open product callback fired')} onAdd={()=>setMessage('Add to cart callback fired')} onPress={()=>setMessage('Press callback fired')} onBook={()=>setMessage('Booking callback fired')} onAction={()=>setMessage('Action callback fired')}/><Text>{message}</Text></View>:<App/>;}\nclass PreviewBoundary extends React.Component{constructor(p){super(p);this.state={error:null};}static getDerivedStateFromError(error){return {error:String(error.message||error)};}render(){return this.state.error?<pre style={{whiteSpace:'pre-wrap',padding:24,color:'#922'}}>Preview error: {this.state.error}. Check generated source and rebuild.</pre>:this.props.children;}}\ncreateRoot(document.getElementById('root')).render(<PreviewBoundary><Gallery/></PreviewBoundary>);\n"
     )
     gallery += "document.addEventListener('click',e=>{if(e.altKey){e.preventDefault();e.stopPropagation();const el=document.querySelector('[id^=jinie-page-]');parent.postMessage({type:'jinie-annotation',page:el?.id.replace('jinie-page-',''),text:e.target.textContent?.slice(0,100)},'*');}},true);\n"
@@ -342,15 +375,14 @@ def bundle(p):
         )
 
     result = run()
-    if result.returncode and any(
-        any(k in str(c.get("source", "")) for k in ("CodeT5", "Code model")) for c in p.get("components", [])
-    ):
-        write(
-            p["id"], "src/components/ProductCard.jsx", component_source("ProductCard")
-        )
-        p["components"][0]["source"] = "base template (code model failed build)"
+    model_entry = next((c for c in p.get("components", []) if c.get("name") == MODEL_CARD), None)
+    if result.returncode and model_entry:
+        # The model card must never block a build: swap the reviewed card into its preview slot and retry.
+        (folder(p["id"]) / "gallery" / f"{MODEL_CARD}.jsx").write_text(
+            component_source("ProductCard"), encoding="utf-8")
+        model_entry["source"] = "base template (code model card failed bundling)"
         p["model_warnings"].append(
-            "Code-model candidate failed compilation and was replaced with verified template."
+            "Code-model card failed compilation and was replaced with verified template."
         )
         result = run()
     if result.returncode:

@@ -7,7 +7,7 @@
   },
   "checks": {
     "layout": {
-      "seconds": 2.86,
+      "seconds": 31.33,
       "result": [
         {
           "id": "grid",
@@ -27,7 +27,7 @@
       ]
     },
     "intake": {
-      "seconds": 9.34,
+      "seconds": 83.4,
       "result": {
         "business": "clothing",
         "pages": [
@@ -56,8 +56,8 @@
       }
     },
     "code": {
-      "seconds": 34.55,
-      "result": "import React from \"react\";\nimport { View, Text, TouchableOpacity, StyleSheet } from \"react-native\";\nconst ProductCard = ({ product, primary, dark, onOpen, onAdd }) => {\n  return <View style={{ padding: 16, backgroundColor: dark ? \"#000\" : \"#fff\", borderRadius: 14 }}>\n      <TouchableOpacity onPress={onOpen} style={{ flex: 1, alignItems: \"center\", justifyContent: \"center\" }}>\n        <Text style={{ fontSize: 20, fontWeight: \"700\", color: primary }}>{\"${product.price}\"}</Text>\n      </TouchableOpacity>\n      <TouchableOpacity onPress={onAdd} style={{ flex: 1, alignItems: \"center\", justifyContent: \"center\" }}>\n        <Text style={{ fontSize: 18, color: \"white\", textAlign: \"center\" }}>+</Text>\n      </TouchableOpacity>\n    </View>;\n};\nexport default ProductCard;"
+      "seconds": 113.95,
+      "result": "import React from \"react\";\nimport {View,Text,Pressable,TextInput,StyleSheet} from \"react-native\";\nexport default function ProductCard({product={},primary=\"blue.600\",dark=false,onOpen,onAdd}) { return <View style={{padding:24,borderRadius:18,borderWidth:1,borderColor:dark? \"#18151f\":\"#eee\",gap:12}}><Text style={{fontSize:24,fontWeight:\"700\"}}>{product.name}</Text><Text style={{color:dark?\"white\":\"#18151f\"}}>{product.description}</Text><Pressable accessibilityRole=\"button\" accessibilityLabel={\"View \"+product.name+\" on \"+(dark?\"Dark\":\"Light\")} onPress={onOpen} style={{flexDirection:\"row\",gap:12}}><Text style={{color:dark?\"white\":\"#18151f\"}}>RS.{product.price.toLocaleString()}</Text><Text style={{color:dark?\"white\":\"#18151f\",textAlign:\"right\"}}>{product.inStock&&product.inStock>0?\"Available\":\"Out of Stock\"}</Text></Pressable><View style={{flexDirection:\"row\",gap:12,alignItems:\"center\",marginTop:12}}><Pressable accessibilityRole=\"button\" accessibilityLabel={\"Add \"+product.name+\" to bag\"} onPress={onAdd} style={{flexDirection:\"row\",gap:10,alignItems:\"center\"}}><Text style={{color:primary,\"textDecorationLine\":\"line-through\"}}>{\"Rs.\"+product.salePrice.toLocaleString()}</Text><Text style={{color:primary}}>Rs.{product.price.toLocaleString()}</Text></Pressable></View></View>; }"
     }
   }
 }

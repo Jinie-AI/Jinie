@@ -253,6 +253,7 @@ def test_failed_code_candidate_is_retried(monkeypatch):
     p = approve(new())
     good = (compiler.TEMPLATES / "ProductCard.jsx").read_text(encoding="utf-8")
     bad = "import React from 'react';\nexport default function ProductCard() { return null; }\n"
+    monkeypatch.setenv("JINIE_CODE_ATTEMPTS", "3")  # independent of a local backend/.env setting
     calls = []
     monkeypatch.setattr(compiler, "code_candidate", lambda prompt, attempt=0: calls.append(attempt) or (good if attempt else bad))
     compiler.compile_project(p)
@@ -262,6 +263,29 @@ def test_failed_code_candidate_is_retried(monkeypatch):
     history = json.loads((candidates / "attempts.json").read_text(encoding="utf-8"))
     assert [h["passed"] for h in history] == [False, True]
     assert any("attempt 2 of 3" in w for w in p["model_warnings"])
+    # The validated model card is shown in the Components tab; the app keeps the reviewed card.
+    entry = next(c for c in p["components"] if c["name"] == compiler.MODEL_CARD)
+    assert entry["source"].startswith("Code model") and entry["used"] is False
+    assert (store.folder(p["id"]) / "gallery" / f"{compiler.MODEL_CARD}.jsx").read_text(encoding="utf-8") == good
+    assert f"import {compiler.MODEL_CARD} from" in (store.folder(p["id"]) / "source/preview.jsx").read_text(encoding="utf-8")
+
+
+def test_failed_model_card_is_repaired_by_ai(monkeypatch):
+    """When every code-model attempt fails and a key is configured, the AI repair runs and a passing repair is shown."""
+    from modules.compiler import compiler
+    from modules.engine import openai_planner
+    from modules.utilities import store
+    p = approve(new())
+    good = (compiler.TEMPLATES / "ProductCard.jsx").read_text(encoding="utf-8")
+    bad = "import React from 'react';\nexport default function ProductCard() { return null; }\n"
+    monkeypatch.setattr(compiler, "code_candidate", lambda prompt, attempt=0: bad)
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setenv("JINIE_OPENAI_REPAIR", "1")
+    monkeypatch.setattr(openai_planner, "repair_code_candidate", lambda code, error: good)
+    compiler.compile_project(p)
+    entry = next(c for c in p["components"] if c["name"] == compiler.MODEL_CARD)
+    assert "AI repair" in entry["source"]
+    assert (store.folder(p["id"]) / "source/model-candidates/ProductCard.validated.jsx").read_text(encoding="utf-8") == good
 
 def _export(name, prompt):
     response = client.post("/api/projects", json={"name": name, "prompt": prompt})

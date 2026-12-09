@@ -2,7 +2,7 @@
 
 import json
 import os
-from functools import lru_cache
+from functools import lru_cache, wraps
 from pathlib import Path
 from threading import RLock
 
@@ -16,6 +16,22 @@ CODE_DIR = Path(os.environ["JINIE_CODE_DIR"]) if os.getenv("JINIE_CODE_DIR") els
 LAYOUT_PATH = MODEL_DIR / "layout.joblib"
 INTAKE_LOCK = RLock()
 CODE_LOCK = RLock()
+# Hugging Face loading is not thread-safe: two from_pretrained calls at once (e.g. the startup warmup loading the
+# intake model while a build loads the code model) fail with "Tensor ... not on the expected device meta".
+# Loads take turns; inference afterwards runs in parallel under the per-model locks.
+LOAD_LOCK = RLock()
+
+
+def _load_once(fn):
+    cached = lru_cache(maxsize=1)(fn)
+
+    @wraps(fn)
+    def wrapped():
+        with LOAD_LOCK:
+            return cached()
+
+    wrapped.cache_clear = cached.cache_clear
+    return wrapped
 # The prompt the compiler uses for the product card; warmed in the background so builds are instant.
 PRODUCT_CARD_PROMPT = (
     "Generate a React Native ProductCard with product, primary, dark, onOpen, onAdd props. Export default ProductCard."
@@ -60,7 +76,7 @@ def warmup():
         try:
             code_candidate(PRODUCT_CARD_PROMPT)
         except Exception as exc:
-            logging.getLogger(__name__).warning("code warmup unavailable: %s", type(exc).__name__)
+            logging.getLogger(__name__).warning("code warmup unavailable: %s: %s", type(exc).__name__, str(exc)[:300])
 
 
 def intake_name():
@@ -89,7 +105,7 @@ def status():
     }
 
 
-@lru_cache(maxsize=1)
+@_load_once
 def intake_model():
     import torch
 
@@ -218,7 +234,7 @@ def recommend(business, page, style):
     ]
 
 
-@lru_cache(maxsize=1)
+@_load_once
 def code_model():
     import os
 
