@@ -78,6 +78,9 @@ def recover_interrupted_jobs():
             store.save(p)
     if os.getenv("JINIE_WARM_MODELS", "1") == "1":
         threading.Thread(target=models.warmup, name="jinie-model-warmup", daemon=True).start()
+    from modules.deployment_manager import phone_link
+
+    phone_link.start()  # read-only server for the same-Wi-Fi phone QR of each built app
 
 
 @app.get("/")

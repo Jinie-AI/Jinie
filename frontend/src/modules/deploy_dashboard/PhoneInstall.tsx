@@ -3,8 +3,10 @@ import { request } from "../shared/studioApi";
 import type { Project } from "../shared/types";
 
 type WebStatus = { ready: boolean; node: boolean; signed_in: boolean; project: string; setup: string | null };
+type PhoneLink = { url: string; qr: string; network: string };
 
-// No-code install: publishes the web build to its own link, then a QR code puts the app on any phone's home screen.
+// Phone QR: every built app gets a QR code automatically (same Wi-Fi, no setup). Publishing online is optional
+// and gives a link that works anywhere.
 export default function PhoneInstall({
   project,
   current,
@@ -23,6 +25,11 @@ export default function PhoneInstall({
   accept: (p: Project) => void;
 }) {
   const [status, setStatus] = useState<WebStatus | null>(null);
+  // The phone link belongs to one build; results for an older build are ignored.
+  const buildKey = project.id + ":" + project.build_revision;
+  const [fetched, setFetched] = useState<{ key: string; link: PhoneLink | null; error: string } | null>(null);
+  const local = current && fetched?.key === buildKey ? fetched.link : null;
+  const localError = current && fetched?.key === buildKey ? fetched.error : "";
   const deployment = project.deployment;
   const publishing = project.status === "deploying";
 
@@ -30,53 +37,55 @@ export default function PhoneInstall({
     request<WebStatus>("/deploy/web-status").then(setStatus).catch(() => setStatus(null));
   }, [publishing]);
 
+  useEffect(() => {
+    if (!current) return;
+    const key = project.id + ":" + project.build_revision;
+    request<PhoneLink>("/projects/" + project.id + "/phone-link")
+      .then((link) => setFetched({ key, link, error: "" }))
+      .catch((e: unknown) =>
+        setFetched({ key, link: null, error: e instanceof Error ? e.message : "Phone link unavailable." }),
+      );
+  }, [current, project.id, project.build_revision]);
+
   const publish = () => action(async () => accept(await request<Project>(endpoint("/deploy"), "POST")));
+  // An online link works anywhere, so it is shown first once published.
+  const shown = deployment ? { url: deployment.url, qr: deployment.qr, note: "Works on any network." } : local
+    ? { url: local.url, qr: local.qr, note: "Phone on the same Wi-Fi as this computer." } : null;
 
   return (
     <div className="phone-install">
-      <span>02 / ON YOUR PHONE — NO CODING</span>
-      <h3>Scan it. Tap “Add to Home Screen”. Done.</h3>
-      <p>
-        Publishes this app to its own web address. Anyone can open it on Android or iPhone, and install it with its
-        own icon and name. It opens full screen, like a store app. No Expo, no app store, no account needed.
-      </p>
-      {deployment ? (
+      <span>02 / ON YOUR PHONE</span>
+      <h3>Scan the QR code with your phone camera.</h3>
+      {shown ? (
         <div className="phone-install-result">
-          {deployment.qr && <img src={deployment.qr} alt={"QR code for " + deployment.url} width={164} height={164} />}
+          {shown.qr && <img src={shown.qr} alt={"QR code for " + shown.url} width={164} height={164} />}
           <div>
-            <a className="phone-install-link" href={deployment.url} target="_blank" rel="noreferrer">
-              {deployment.url} ↗
+            <a className="phone-install-link" href={shown.url} target="_blank" rel="noreferrer">
+              {shown.url} ↗
             </a>
-            <ol>
-              <li>Scan the QR code with the phone camera and open the link.</li>
-              <li>
-                <b>Android (Chrome):</b> tap ⋮ → <i>Install app</i> or <i>Add to Home screen</i>.
-              </li>
-              <li>
-                <b>iPhone (Safari):</b> tap Share ⬆ → <i>Add to Home Screen</i>.
-              </li>
-            </ol>
-            <small>Published {deployment.time}. Rebuild and publish again after changes.</small>
+            <p>{shown.note} The app opens straight away. To keep it, use “Add to Home Screen”.</p>
           </div>
         </div>
-      ) : null}
-      {status && !status.ready ? (
-        <div className="phone-install-setup">
-          <b>One-time setup on this computer</b>
+      ) : (
+        <p>{current ? localError || "Making the QR code…" : "Build the app to get its QR code."}</p>
+      )}
+      <details className="phone-install-online">
+        <summary>{deployment ? "Online link" : "Need a link that works anywhere?"}</summary>
+        {status && !status.ready ? (
           <p>
-            Open a terminal and run <code>npx firebase-tools login</code>. Sign in with the Google account that owns
-            the Firebase project <code>{status.project}</code>, then come back and publish.
+            Sign in to Firebase once on this computer: <code>npx firebase-tools login</code> (Google account that owns
+            the Firebase project <code>{status.project}</code>). After that, publishing is one click.
           </p>
-        </div>
-      ) : null}
-      <button
-        className={deployment ? "secondary" : "primary"}
-        disabled={!current || busy || active || (status !== null && !status.ready)}
-        onClick={publish}
-      >
-        {publishing ? "Publishing…" : deployment ? "Publish again ↻" : "Publish & get QR code ↗"}
-      </button>
-      {!current && <small> Finish a current build first.</small>}
+        ) : null}
+        <button
+          className="secondary"
+          disabled={!current || busy || active || (status !== null && !status.ready)}
+          onClick={publish}
+        >
+          {publishing ? "Publishing…" : deployment ? "Publish again ↻" : "Publish online ↗"}
+        </button>
+        {deployment && <small> Published {deployment.time}.</small>}
+      </details>
       {project.error && project.status === "ready" && /deploy|firebase|hosting/i.test(project.error) && (
         <p className="phone-install-error">{project.error}</p>
       )}

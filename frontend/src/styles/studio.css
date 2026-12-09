@@ -2263,6 +2263,21 @@ html:has(.auth-page-wrapper)::-webkit-scrollbar, body:has(.auth-page-wrapper)::-
   padding: 1px 5px;
   border-radius: 4px;
 }
+.phone-install-online {
+  margin-top: 14px;
+  font-size: 11px;
+  color: #7d6a8c;
+}
+.phone-install-online summary {
+  cursor: pointer;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+.phone-install-online code {
+  background: #fff;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
 .phone-install-error {
   margin-top: 12px;
   color: #b42318 !important;

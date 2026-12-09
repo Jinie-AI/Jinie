@@ -909,6 +909,20 @@ def deploy_web_status():
     return web_status()
 
 
+@router.get("/projects/{pid}/phone-link")
+# Instant phone QR: a same-Wi-Fi link to the current build, with no account or publishing step.
+def phone_link_for(pid: str):
+    from modules.deployment_manager import phone_link
+
+    p = fetch(pid)
+    if p["build_revision"] is None:
+        raise HTTPException(409, "Build the project first.")
+    found = phone_link.link(pid)
+    if not found:
+        raise HTTPException(503, "Phone link unavailable: connect this computer to Wi-Fi (or set JINIE_PHONE_LINK=1).")
+    return found
+
+
 @router.post("/projects/{pid}/deploy")
 # Web app deployment: publishes the current build to its own Firebase Hosting site and returns a link + QR code.
 def deploy(pid: str):

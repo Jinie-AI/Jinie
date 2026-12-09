@@ -427,6 +427,46 @@ body {
   border-color: var(--edge);
   color: #cebcdf;
 }
+/* Deploy page: the store card, phone QR box and store build panels follow the dark palette. */
+[data-theme="dark"] :is(.store-publish, .phone-install-result, .store-build) {
+  background: var(--raised);
+  border-color: var(--edge);
+  color: #cebcdf;
+}
+[data-theme="dark"] :is(.store-publish h3, .phone-install h3, .store-setup h4) {
+  color: var(--ink);
+}
+[data-theme="dark"] :is(.store-publish p, .phone-install p, .phone-install-result small, .phone-install-online) {
+  color: var(--soft);
+}
+[data-theme="dark"] :is(.store-publish > span, .phone-install > span) {
+  color: #bda2dc;
+}
+[data-theme="dark"] :is(.phone-install-link, .link-button) {
+  color: #c7a8ff;
+}
+[data-theme="dark"] .store-warning {
+  color: #ff9a8f;
+}
+/* The QR code keeps a white quiet zone so phone cameras can read it. */
+[data-theme="dark"] :is(.phone-install-result img, .store-result img) {
+  background: #fff;
+  padding: 6px;
+  border-radius: 10px;
+}
+[data-theme="dark"] :is(.phone-install-online code, .phone-install-setup code) {
+  background: #2b203a;
+  color: #e0c9ff;
+}
+[data-theme="dark"] .store-row input {
+  background: #1b1626;
+  border-color: var(--edge);
+  color: var(--ink);
+}
+[data-theme="dark"] .store-actions .secondary:disabled {
+  background: #2b2438;
+  color: #8f84a3;
+}
 [data-theme="dark"] :is(.sample-row button, .page-add button, .pill) {
   border-color: #443254;
   color: #c9addf;

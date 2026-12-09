@@ -20,6 +20,7 @@ def no_code_model_inference(monkeypatch):
     # exercise the code-model path replace code_candidate themselves.
     from modules.compiler import compiler
     monkeypatch.setenv("JINIE_OPENAI_REPAIR", "0")
+    monkeypatch.setenv("JINIE_PHONE_LINK", "0")  # never open the same-Wi-Fi phone server from tests
     monkeypatch.setattr(compiler, "code_candidate", lambda *_args, **_kw: None)
 
 
